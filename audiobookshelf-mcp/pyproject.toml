@@ -5,7 +5,7 @@ description = "Minimal read-only Audiobookshelf MCP server over authenticated St
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "mcp==1.30.0",
     "pydantic==2.14.2",
 ]
