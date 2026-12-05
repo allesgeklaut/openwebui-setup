@@ -135,6 +135,11 @@ services:
       # time; must be the litellm gateway listed in EP_ALLOW.
       - DR_LITELLM_BASE_URL=http://${LAN_IP}:4000/v1
       - DR_PUBLIC_BASE=http://${TAILSCALE_IP}:8300
+      # 30-minute budget: a full research turn needs ~20 min warm, and the
+      # strata cold start (litellm unloads after 15 min idle) eats several
+      # minutes of it. MCP/client timeouts sit 60s above this
+      # (DEEP_RESEARCH_TIMEOUT / opencode mcp timeout).
+      - DR_DEADLINE=1800
       - DR_PROXY=http://egress-proxy:3128
       - DR_PROXY_KEEP_LAN_DIRECT=false
       # Container-wide egress: the runner (via DR_PROXY), the service's
