@@ -116,7 +116,7 @@ services:
 
   # Local Deep Researcher: OpenCode SDK runner (bun, in-image) doing full
   # autonomous research turns (keyless websearch via the local
-  # qwen3.8-flash-next through litellm), fail-closed report validation, and
+  # qwen4-35b through litellm), fail-closed report validation, and
   # deterministic HTML report rendering. Fully self-hosted, no billed API.
   # Reports are served Tailscale-only: the port binds the tailnet IP
   # directly, so the socket does not exist on any LAN interface regardless

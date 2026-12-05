@@ -325,7 +325,7 @@ class Renderer(unittest.TestCase):
     def setUp(self):
         self.data = valid_report()
         self.meta = {
-            "id": "dr-test", "view_key": "KEY123", "model": "qwen3.8-flash-next#medium",
+            "id": "dr-test", "view_key": "KEY123", "model": "qwen4-35b#xhigh",
             "stats": {"searches": 6, "pages": 4, "shell_calls": 7, "duration_s": 628.7},
         }
 

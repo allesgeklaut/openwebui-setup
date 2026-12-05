@@ -87,7 +87,7 @@ MAX_BODY_BYTES = _env_int("DR_MAX_BODY_BYTES", 64 * 1024) or 64 * 1024
 QUESTION_MAX = 2000
 MAX_ASSET_BYTES = 5 * 1024 * 1024
 SEM_WAIT_SECONDS = 2.0
-MODEL_ID = "qwen3.8-flash-next#medium"
+MODEL_ID = "qwen4-35b#xhigh"
 # Watchdog grace past the runner's own deadline before the service kills it.
 _GRACE_SECONDS = 60.0
 
