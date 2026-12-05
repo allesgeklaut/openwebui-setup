@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title><!--@TITLE@--></title>
+<style>
+@font-face{
+  font-family:"JetBrainsMono NF";
+  src:url("/font-regular.ttf") format("truetype");
+  font-weight:400;font-style:normal;font-display:swap}
+@font-face{
+  font-family:"JetBrainsMono NF";
+  src:url("/font-bold.ttf") format("truetype");
+  font-weight:700;font-style:normal;font-display:swap}
+:root{
+  /* dracula */
+  --bg:#282a36; --bg2:#21222c; --panel:#21222c; --fg:#f8f8f2; --bright:#ffffff;
+  --dim:#8b9dc3; --line:#44475a; --line2:rgba(98,114,164,.45);
+  --cyan:#8be9fd; --green:#50fa7b; --mag:#ff79c6; --amber:#ffb86c; --red:#ff5555;
+  --purple:#bd93f9; --yellow:#f1fa8c;
+  --mono:"JetBrainsMono NF",ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace;
+  /* content inset: text column stays aligned; boxed panels break out to
+     the viewport edges via margin-inline:calc(-1 * var(--pad)) */
+  --pad:clamp(12px,2vw,28px);
+}
+*{box-sizing:border-box;margin:0;padding:0;border-radius:0}
+html{scroll-behavior:smooth;scroll-padding-bottom:64px;
+  -webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{
+  background:var(--bg);color:var(--fg);font-family:var(--mono);
+  font-size:13px;line-height:1.6;min-height:100vh;
+}
+::selection{background:var(--purple);color:#282a36}
+a{color:var(--cyan)}
+.wrap{width:100%;max-width:none;margin:0 auto;padding:0 var(--pad) 80px}
+
+/* ---------- header ---------- */
+.head{
+  display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
+  margin-inline:calc(-1 * var(--pad));padding:14px var(--pad) 10px;
+  border-bottom:1px solid var(--line);
+  font-size:12px;color:var(--dim)}
+.head .brand{color:var(--cyan);font-weight:700;letter-spacing:.04em}
+.head .hidx{color:var(--dim);text-decoration:none;font-size:11px;letter-spacing:.08em;
+  text-transform:uppercase;border:1px solid var(--line);padding:2px 8px;white-space:nowrap}
+.head .hidx:hover{color:var(--cyan);border-color:var(--cyan)}
+.head .hq{flex:1;min-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.head .hmeta{white-space:nowrap}
+
+/* ---------- hero prompt ---------- */
+.prompt{
+  margin:26px 0 6px;font-size:clamp(14px,2.4vw,19px);line-height:1.55;color:var(--dim);
+  word-break:break-word}
+.prompt .dollar{color:var(--green)}
+.prompt .q{color:var(--bright)}
+.prompt .cursor{display:inline-block;width:.62em;height:1.15em;vertical-align:-.2em;
+  background:var(--cyan);margin-left:2px;animation:blink 1.15s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.statline{
+  display:flex;gap:0;flex-wrap:wrap;margin:10px 0 26px;
+  margin-inline:calc(-1 * var(--pad));
+  border:1px solid var(--line);border-left:3px solid var(--purple);
+  background:var(--bg2);padding:9px var(--pad);font-size:12px;color:var(--dim)}
+.statline b{color:var(--bright);font-weight:700;margin-right:5px}
+.statline .s{padding:0 13px;border-right:1px solid var(--line);white-space:nowrap}
+.statline .s:first-child{padding-left:0}
+.statline .s:last-child{border-right:none}
+.statline .s .lab{margin-left:5px}
+@media(max-width:720px){.statline{font-size:11px}.statline .s{padding:0 8px}}
+
+/* ---------- panels ---------- */
+.panel{border:1px solid var(--line);background:var(--panel);
+  margin:0 0 22px;margin-inline:calc(-1 * var(--pad))}
+.panel-h{
+  display:flex;align-items:baseline;gap:10px;padding:8px var(--pad);
+  border-bottom:1px solid var(--line);font-size:11px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--dim)}
+.panel-h .tag{color:var(--cyan)}
+.panel-h .rule{flex:1;border-bottom:1px dotted var(--line2);align-self:center;height:1px}
+.panel-b{padding:14px var(--pad)}
+/* prose stays readable even when panels stretch full-bleed */
+.panel .md p,.panel .md ul,.panel .md ol,.fold-b .md p,.fold-b .md ul,.fold-b .md ol{max-width:105ch}
+.duo{display:grid;grid-template-columns:1fr;gap:22px}
+@media(min-width:900px){.duo{grid-template-columns:1.02fr .98fr}}
+
+/* markdown (folded prose) */
+.md{color:var(--fg)}
+.md p{margin:0 0 10px}.md p:last-child{margin:0}
+.md h3,.md h4,.md h5{font-size:13px;letter-spacing:.04em;margin:14px 0 8px;color:var(--bright)}
+.md a{text-decoration:none;border-bottom:1px dotted var(--cyan)}
+.md code{background:#21222c;border:1px solid var(--line);padding:0 5px;color:var(--green)}
+.md pre.code{background:#21222c;border:1px solid var(--line);padding:12px;margin:10px 0;overflow-x:auto}
+.md pre.code code{border:none;background:none;padding:0;color:#d6dae5;font-size:12px}
+.md ul,.md ol{margin:0 0 10px 0;list-style:none}
+.md ul li{padding-left:18px;position:relative;margin:5px 0}
+.md ul li::before{content:">";position:absolute;left:0;color:var(--cyan)}
+.md ol{counter-reset:oli}
+.md ol li{padding-left:26px;position:relative;margin:5px 0;counter-increment:oli}
+.md ol li::before{content:counter(oli,decimal-leading-zero);position:absolute;left:0;color:var(--mag)}
+.md blockquote{border-left:2px solid var(--mag);padding:4px 12px;margin:8px 0;color:var(--dim);background:#0d1117}
+
+/* ---------- folds (vim) ---------- */
+details.fold{border:1px solid var(--line);background:var(--panel);margin-bottom:14px}
+details.fold summary{
+  cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:10px;
+  padding:9px 14px;font-size:13px;color:var(--fg);user-select:none}
+details.fold summary::-webkit-details-marker{display:none}
+details.fold summary::before{content:"▸";color:var(--dim);width:1em}
+details.fold[open] summary::before{content:"▾";color:var(--cyan)}
+details.fold summary:hover{background:#2f3241;color:var(--bright)}
+details.fold summary .fnum{color:var(--cyan);font-weight:700}
+details.fold summary .ftitle{color:var(--bright);white-space:normal;overflow:visible;
+  text-overflow:unset;flex:1 1 auto;min-width:0;line-height:1.45;text-transform:none}
+details.fold summary .flen{color:var(--dim);font-size:11px;white-space:nowrap}
+details.fold .fold-b{padding:12px 16px;border-top:1px solid var(--line)}
+details.fold .cites{padding:8px 16px;border-top:1px dotted var(--line);font-size:11px;color:var(--dim)}
+details.fold .cites a{color:var(--mag);text-decoration:none;margin-right:7px}
+
+/* ---------- findings (quickfix) ---------- */
+.qf{list-style:none;font-size:12.5px}
+.qf li{display:flex;gap:12px;padding:6px 2px;border-bottom:1px dotted var(--line2)}
+.qf li:last-child{border-bottom:none}
+.qf .n{color:var(--dim);min-width:22px}
+.qf li:hover .n{color:var(--cyan)}
+.qf li:hover{color:var(--bright)}
+
+/* ---------- charts ---------- */
+.charts{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:860px){.charts.two{grid-template-columns:1fr 1fr}}
+@media(min-width:1360px){.charts.two{grid-template-columns:repeat(3,1fr)}}
+.cc{border:1px solid var(--line);background:var(--panel);padding:12px 14px 10px}
+.cc-h{font-size:12px;color:var(--bright);margin-bottom:4px;word-break:break-word}
+.cc-h .ck{color:var(--dim);margin-right:8px}
+.cc-meta{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--dim);margin-bottom:10px}
+.cc-meta .ins{font-weight:700}
+.cc-meta .ins.up{color:var(--green)}
+.cc-meta .ins.down{color:var(--red)}
+.cc-meta .ins:not(.up):not(.down){color:var(--amber)}
+.cc-meta .src a{color:var(--mag);text-decoration:none;border-bottom:1px dotted var(--mag)}
+.cc-meta .src span{color:var(--mag)}
+.cc-meta .unit{color:var(--dim)}
+.cc-wrap{position:relative;height:270px}
+.cc-wrap.t-doughnut,.cc-wrap.t-radar{height:300px;max-width:380px;margin:0 auto}
+.cc-wrap canvas{max-width:100%}
+
+/* ranked bars (terminal) */
+.rb{display:flex;flex-direction:column;gap:8px;font-size:12px}
+.rb-row{display:grid;grid-template-columns:110px 1fr auto;gap:10px;align-items:center}
+.rb-label{color:var(--dim);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-track{height:16px;background:#21222c;border:1px solid var(--line);position:relative}
+.rb-fill{height:100%;background:var(--cyan)}
+.rb-row:nth-child(3n+2) .rb-fill{background:var(--mag)}
+.rb-row:nth-child(3n) .rb-fill{background:var(--green)}
+.rb-row:nth-child(6n+5) .rb-fill{background:var(--purple)}
+.rb-val{color:var(--bright);font-weight:700;min-width:70px}
+.rb-val .u{color:var(--dim);font-weight:400;font-size:10px;margin-left:3px}
+@media(max-width:560px){.rb-row{grid-template-columns:82px 1fr auto}.rb-label{font-size:10px}}
+
+/* ring gauge */
+.gauge{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0}
+.gauge .gv{font-size:30px;font-weight:700;color:var(--cyan);line-height:1.1}
+.gauge .gv .u{font-size:13px;color:var(--dim)}
+.gauge .gl{font-size:11px;color:var(--dim);max-width:220px;text-align:center}
+
+/* assets */
+.assets{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-top:12px}
+.asset{border:1px solid var(--line);background:var(--panel)}
+.asset img{display:block;width:100%;height:170px;object-fit:cover}
+.asset figcaption{font-size:11px;color:var(--dim);padding:7px 10px}
+
+/* inline visuals inside prose */
+.fig{margin:16px 0;border:1px solid var(--line);background:var(--panel);max-width:105ch}
+.fig img{display:block;width:100%;max-height:420px;object-fit:contain;background:#191a21}
+.fig figcaption{padding:7px 10px;font-size:11px;color:var(--dim);border-top:1px solid var(--line)}
+.cc.inline{max-width:105ch;margin:16px 0}
+
+/* ---------- sources ---------- */
+.srcs{list-style:none;font-size:12.5px}
+.srcs li{display:grid;grid-template-columns:30px 150px 1fr;gap:10px;align-items:baseline;
+  padding:7px 4px;border-bottom:1px dotted var(--line2)}
+.srcs li:last-child{border-bottom:none}
+.srcs .n{color:var(--green)}
+.srcs .dom{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srcs .t a{color:var(--fg);text-decoration:none}
+.srcs .t a:hover{color:var(--cyan)}
+.srcs .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srcs li.flash{background:rgba(80,250,123,.14);transition:background 1.6s}
+@media(max-width:640px){.srcs li{grid-template-columns:26px 1fr}.srcs .dom{display:none}}
+
+/* ---------- statusline (bottom nav, scroll-spy) ---------- */
+.statusline{
+  position:fixed;bottom:0;left:0;right:0;z-index:60;
+  display:flex;align-items:stretch;gap:0;
+  padding-inline:var(--pad);
+  background:#21222c;border-top:1px solid var(--line);
+  overflow-x:auto;white-space:nowrap;scrollbar-width:none;
+  /* explicit font: iOS re-rasterizes text in masked/composited layers
+     with the fallback font — no -webkit-mask-image here, the right-edge
+     fade is an overlay (::after) that does not touch the text layer */
+  font-family:var(--mono);font-size:12px}
+.statusline::-webkit-scrollbar{display:none}
+.statusline::after{
+  content:"";position:sticky;right:0;top:0;bottom:0;width:34px;flex:none;
+  margin-left:-34px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,#21222c 78%)}
+.statusline a{
+  display:flex;align-items:center;gap:6px;padding:9px 13px;min-width:0;
+  font-size:12px;letter-spacing:.06em;color:var(--dim);text-decoration:none;
+  text-transform:uppercase;border-right:1px solid var(--line)}
+.statusline a .n{flex:none}
+.statusline a .t{min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;max-width:16ch}
+.statusline a .n{font-weight:700}
+.statusline a:hover{color:var(--bright);background:#2f3241}
+.statusline a.active{background:var(--purple);color:#282a36;font-weight:700}
+.statusline .sl-meta{
+  margin-left:auto;display:flex;align-items:center;padding:9px 16px;
+  font-size:10.5px;color:var(--dim);border-left:1px solid var(--line);white-space:nowrap}
+@media(max-width:900px){.statusline .sl-meta{display:none}}
+
+/* ---------- footer ---------- */
+.foot{
+  margin-top:26px;padding-top:12px;border-top:1px solid var(--line);
+  display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  font-size:10.5px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
+.foot b{color:var(--cyan);font-weight:400}
+.foot a{color:var(--cyan);text-decoration:none}
+.foot a:hover{color:var(--bright)}
+
+/* misc */
+noscript{display:block;padding:12px;color:var(--amber)}
+@media print{.statusline{display:none}.prompt .cursor{display:none}body{background:#fff;color:#111}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="head">
+  <span class="brand">&#xF120; deep-research</span>
+  <a class="hidx" href="<!--@INDEX_URL@-->">[ ALL REPORTS ]</a>
+  <span class="hq">// <!--@TB_Q@--></span>
+  <span class="hmeta"><!--@DATE@--> · run <!--@RUN_ID@--></span>
+</header>
+
+<!--@PANES@-->
+
+<footer class="foot">
+  <span><a href="<!--@INDEX_URL@-->">« all reports</a></span>
+  <span>:: run <b><!--@RUN_ID@--></b></span>
+  <span>rendered <!--@GENERATED@--></span>
+  <span>self-hosted · offline · no telemetry</span>
+</footer>
+</div>
+
+<nav class="statusline" aria-label="Sections">
+  <!--@TABS@-->
+  <span class="sl-meta">j/k scroll · 1-9 jump · gg/G top/bottom</span>
+</nav>
+
+<noscript>JavaScript is off — everything renders as one readable page; charts are disabled.</noscript>
+<script>window.__DR__=__REPORT_JSON__;</script>
+<script>__CHART_JS__</script>
+<script>
+(function(){
+"use strict";
+var DATA = window.__DR__;
+document.body.classList.add("js");
+/* dracula */
+var palette = ["#8be9fd","#ff79c6","#50fa7b","#bd93f9","#ffb86c"];
+
+function seriesColor(i){ return palette[i % palette.length]; }
+
+/* ---------- scroll-spy statusline ---------- */
+var secs = Array.prototype.slice.call(document.querySelectorAll("section[id]"));
+var items = Array.prototype.slice.call(document.querySelectorAll(".statusline a"));
+function idOf(a){ return a.getAttribute("href").slice(1); }
+function setActive(id){
+  items.forEach(function(a){
+    var on = idOf(a) === id;
+    a.classList.toggle("active", on);
+    if(on){
+      a.scrollIntoView({ block:"nearest", inline:"nearest", behavior:"instant" in window ? "instant" : "auto" });
+    }
+  });
+}
+function spy(){
+  var y = window.scrollY + 140, cur = secs[0];
+  secs.forEach(function(s){ if(s.offsetTop <= y) cur = s; });
+  if(cur) setActive(cur.id);
+}
+var ticking = false;
+window.addEventListener("scroll", function(){
+  if(ticking) return; ticking = true;
+  requestAnimationFrame(function(){ spy(); ticking = false; });
+}, { passive: true });
+items.forEach(function(a){
+  a.addEventListener("click", function(e){
+    e.preventDefault();
+    var target = document.getElementById(idOf(a));
+    if(target) target.scrollIntoView({ behavior: "smooth" });
+  });
+});
+
+/* cross-section anchors (citations #src-N): just scroll, everything is in flow */
+document.addEventListener("click", function(e){
+  var a = e.target.closest ? e.target.closest('a[href^="#"]') : null;
+  if(!a || a.closest(".statusline")) return;
+  var target = document.getElementById(a.getAttribute("href").slice(1));
+  if(!target) return;
+  e.preventDefault();
+  var fold = target.closest("details.fold");
+  if(fold && !fold.open) fold.open = true;
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  if(target.classList.contains("srcs-item") || target.tagName === "LI"){
+    target.classList.add("flash");
+    setTimeout(function(){ target.classList.remove("flash"); }, 1600);
+  }
+});
+
+/* ---------- vim keys ---------- */
+document.addEventListener("keydown", function(e){
+  if(e.metaKey || e.ctrlKey || e.altKey) return;
+  var t = e.target.tagName;
+  if(t === "INPUT" || t === "TEXTAREA") return;
+  if(e.key === "j") window.scrollBy({ top: 140, behavior: "smooth" });
+  else if(e.key === "k") window.scrollBy({ top: -140, behavior: "smooth" });
+  else if(e.key === "G") window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+  else if(e.key === "g"){
+    var now = Date.now();
+    if(now - (window.__lastG || 0) < 700) window.scrollTo({ top: 0, behavior: "smooth" });
+    window.__lastG = now;
+  } else if(e.key >= "1" && e.key <= "9"){
+    var a = items[parseInt(e.key, 10) - 1];
+    if(a){ var target = document.getElementById(idOf(a));
+      if(target) target.scrollIntoView({ behavior: "smooth" }); }
+  }
+});
+
+/* ---------- chart theming: minimal terminal ---------- */
+Chart.defaults.font.family = "JetBrainsMono NF, ui-monospace, Menlo, Consolas, monospace";
+Chart.defaults.font.size = 10.5;
+Chart.defaults.color = "#8b9dc3";
+var dotted = { color: "rgba(98,114,164,.4)", borderDash: [2, 3] };
+function xsc(st){ return { grid: Object.assign({}, dotted), stacked: !!st }; }
+function ysc(unit, st){
+  return { grid: Object.assign({}, dotted), ticks: { color: "#8f9ac2" }, stacked: !!st,
+    title: unit ? { display: true, text: unit, color: "#8b9dc3", font: { size: 9 } } : undefined };
+}
+function scales(chart, st){
+  return { x: xsc(st), y: (chart.series.length === 1 && chart.series[0].unit)
+    ? ysc(chart.series[0].unit, st) : ysc(null, st) };
+}
+function tip(){
+  return { backgroundColor: "#44475a", borderColor: "#bd93f9", borderWidth: 1,
+    cornerRadius: 0, padding: 8, titleColor: "#f8f8f2", bodyColor: "#f8f8f2",
+    titleFont: { family: "JetBrainsMono NF, Menlo, monospace" },
+    bodyFont: { family: "JetBrainsMono NF, Menlo, monospace" } };
+}
+function legend(show){
+  return { display: show, labels: { usePointStyle: true, pointStyle: "rect", boxWidth: 9,
+    color: "#7c8b99" } };
+}
+function lineConfig(chart){
+  var fill = chart.type === "area" || chart.type === "stacked-area";
+  var st = chart.type === "stacked-area";
+  return { type: "line",
+    data: { labels: chart.labels, datasets: chart.series.map(function(s, i){
+      return { label: s.name, data: s.values, borderColor: seriesColor(i),
+        backgroundColor: fill ? seriesColor(i) + "26" : "transparent",
+        fill: fill ? "start" : false, tension: .3,
+        borderWidth: 1.6, pointRadius: 3, pointHoverRadius: 5,
+        pointStyle: "rect", pointBackgroundColor: seriesColor(i) }; }) },
+    options: { maintainAspectRatio: false, animation: { duration: 500 },
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: legend(chart.series.length > 1), tooltip: tip() },
+      scales: scales(chart, st) } };
+}
+function barConfig(chart){
+  return { type: "bar",
+    data: { labels: chart.labels, datasets: chart.series.map(function(s, i){
+      return { label: s.name, data: s.values, backgroundColor: seriesColor(i) + "cc",
+        borderColor: seriesColor(i), borderWidth: 1, maxBarThickness: 34 }; }) },
+    options: { maintainAspectRatio: false, animation: { duration: 500 },
+      plugins: { legend: legend(chart.series.length > 1), tooltip: tip() },
+      scales: scales(chart, false) } };
+}
+function doughnutConfig(chart){
+  var single = chart.series.length === 1 ? chart.series[0] : null;
+  return { type: "doughnut",
+    data: { labels: chart.labels, datasets: [{
+      data: single ? single.values
+        : chart.series.map(function(s){ return s.values.reduce(function(a,b){return a+b;},0); }),
+      backgroundColor: chart.labels.map(function(_, i){ return palette[i % palette.length]; }),
+      borderColor: "#282a36", borderWidth: 2, hoverOffset: 6 }] },
+    options: { cutout: "72%", maintainAspectRatio: false, animation: { duration: 600 },
+      plugins: { legend: { position: "right", labels: { usePointStyle: true, pointStyle: "rect",
+        boxWidth: 9, padding: 8, color: "#7c8b99" } }, tooltip: tip() } } };
+}
+function radarConfig(chart){
+  return { type: "radar",
+    data: { labels: chart.labels, datasets: chart.series.map(function(s, i){
+      return { label: s.name, data: s.values, borderColor: seriesColor(i),
+        backgroundColor: seriesColor(i) + "1f", borderWidth: 1.6,
+        pointStyle: "rect", pointBackgroundColor: seriesColor(i) }; }) },
+    options: { maintainAspectRatio: false, animation: { duration: 500 },
+      plugins: { legend: legend(chart.series.length > 1), tooltip: tip() },
+      scales: { r: { angleLines: dotted, grid: dotted,
+        pointLabels: { color: "#7c8b99", font: { size: 10 } }, ticks: { display: false } } } } };
+}
+function mixedConfig(chart){
+  var dual = chart.series.length > 1 && chart.series[1].unit && chart.series[0].unit !== chart.series[1].unit;
+  return { type: "bar",
+    data: { labels: chart.labels, datasets: [
+      { label: chart.series[0].name, data: chart.series[0].values, yAxisID: "y",
+        backgroundColor: seriesColor(0) + "cc", borderColor: seriesColor(0), borderWidth: 1,
+        maxBarThickness: 30 },
+      { type: "line", label: chart.series[1].name, data: chart.series[1].values,
+        yAxisID: dual ? "y1" : "y", borderColor: seriesColor(1), backgroundColor: "transparent",
+        borderWidth: 1.6, pointStyle: "rect", pointRadius: 3, pointBackgroundColor: seriesColor(1),
+        tension: .3 } ] },
+    options: { maintainAspectRatio: false, animation: { duration: 500 },
+      plugins: { legend: legend(true), tooltip: tip() },
+      scales: dual ? { x: xsc(false), y: ysc(chart.series[0].unit, false),
+          y1: Object.assign(ysc(chart.series[1].unit, false), { position: "right", grid: { drawOnChartArea: false } }) }
+        : scales(chart, false) } };
+}
+function configFor(chart){
+  switch(chart.type){
+    case "line": case "area": case "stacked-area": return lineConfig(chart);
+    case "bar": return barConfig(chart);
+    case "doughnut": return doughnutConfig(chart);
+    case "radar": return radarConfig(chart);
+    case "mixed-bar-line": return mixedConfig(chart);
+    default: return barConfig(chart);
+  }
+}
+document.querySelectorAll(".cc canvas[data-chart]").forEach(function(canvas){
+  var idx = parseInt(canvas.getAttribute("data-chart"), 10);
+  var charts = (DATA.report && DATA.report.charts) || [];
+  var chart = charts[idx];
+  if(!chart || typeof Chart === "undefined") return;
+  new Chart(canvas, configFor(chart));
+});
+
+spy();
+})();
+</script>
+</body>
+</html>

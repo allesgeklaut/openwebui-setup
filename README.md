@@ -10,7 +10,7 @@ A self-hosted AI chat interface with extended capabilities, powered by [Open Web
 | **open-terminal** | Persistent terminal with repo-managed OpenCode configuration | internal |
 | **mcpo** | MCP server gateway (Trilium, filesystem, deep-research, …) | internal |
 | **searxng** | Privacy-respecting search engine | 8081 |
-| **research-search** | Optional Mistral Web Scout search/fetch backend | internal |
+| **research-search** | Local web-scout agent search/fetch backend (OpenCode SDK runner) | internal |
 | **tika** | Document extraction & preprocessing | internal |
 | **audiobookshelf-mcp** | Audiobookshelf podcast connector (authenticated MCP for Open WebUI) | internal |
 
@@ -38,7 +38,7 @@ credentials under `/opt/secrets`, not in Git. Required mounts and external
 networks are listed in `compose.yml`; this stack assumes the companion
 LiteLLM, Trilium, Audiobookshelf and shared MCP services already exist.
 
-`start.sh` reads `webui.env`, `trainlocks.env`, `mistral.env` and `trilium.token`
+`start.sh` reads `webui.env`, `trainlocks.env` and `trilium.token`
 from `/opt/secrets`. Other services mount their own key/token files there.
 The SearXNG signing secret is `/opt/secrets/searxng.secret` (mode `600`).
 
@@ -95,14 +95,19 @@ MCPO uses a commit-tagged image, so image upgrades may need manual selection.
   `stacks-shared` docker network; mcpo proxies it remotely
   (`/opt/stacks/mcp-searxng`)
 - **trainlocks**: Training log integration
-- **deep-research**: Deep web research tool fronting the "Deep Researcher"
-  Mistral Studio agent (`web_search_premium`). One tool,
-  `deep_research(question)`: runs several refined searches with page opens and
-  returns a structured, cited report. Calls are billed and can take minutes.
-  The same server is also registered in `opencode.json`, so coding agents
-  can call it. Both `MISTRAL_API_KEY` and the agent id come from
-  `/opt/secrets/mistral.env` (start.sh's config renderer for mcpo; the script's
-  file fallback for opencode).
+- **deep-research**: Deep web research tool fronting the local
+  `deep-research` service (self-hosted replacement for Mistral's billed
+  "Deep Researcher" Studio agent). One tool, `deep_research(question)`: an
+  OpenCode SDK runner does a full multi-step research turn — keyless web
+  searches, page opens, report drafting — with the model served through
+  litellm and all egress through the allowlisting `egress-proxy`. Returns a
+  structured, cited report plus a link to the rendered, self-contained HTML
+  report (served Tailscale-only via `reports-gateway`). Runs are unbilled and
+  take minutes; one run at a time. The MCP server
+  (`mcpo/deep-research/`) talks to the service with the token from
+  `/opt/secrets/deep-research.token`; the same server is also registered in
+  the host-side `opencode.json` (home-lab stack), so coding agents can
+  call it too.
 - **comfyui**: Native Streamable-HTTP MCP in the `comfyui-mcp` service,
   registered directly in Open WebUI as `http://comfyui-mcp:8000/mcp`
   (`type: mcp`). It is deliberately not routed through mcpo: the OpenAPI bridge
@@ -130,8 +135,11 @@ API backbone (default-enabled; subject to upstream quotas/availability):
 Opt-in engines (registered but off the default fan-out; select with their
 shortcut, e.g. `!scout`, or flip `disabled: false` to make them default):
 
-- `web scout` (`!scout`) — Mistral-agent search via `research-search`.
-  Each call is billed and slower than an API search. Authentication uses
+- `web scout` (`!scout`) — local-agent search via `research-search`: one
+  keyless websearch per query through the local bolt slot (MiMo-9B,
+  OpenCode SDK runner). Unbilled; slower than a direct API engine (~4–10 s
+  warm, and cold requests still answer in ~10 s after the on-demand
+  container boot). Authentication uses
   `/opt/secrets/research-search.token`.
 - `tavily keyless` (`!tvl`) — Tavily's `X-Tavily-Access-Mode: keyless` REST
   mode, with a small shared quota that can return HTTP 429 quickly.
@@ -184,11 +192,12 @@ Open WebUI, restricted to the intended account.
 
 ### Optional Web Scout backend (`research-search/`)
 
-The [research-search service](research-search/README.md) provides Mistral-agent
-search for SearXNG's opt-in `!scout` engine and an optional external page loader.
-It is not Open WebUI's default search or loader. Each call starts a billed
-agent conversation; use it explicitly when wanted. Its bearer token lives in
-`/opt/secrets/research-search.token`.
+The [research-search service](research-search/README.md) provides local-agent
+search for SearXNG's opt-in `!scout` engine and an optional external page
+loader. It is not Open WebUI's default search or loader. Each call runs the
+web-scout runner (keyless websearch/webfetch through the local bolt slot —
+MiMo-9B via litellm) — unbilled, no third-party agent conversations.
+Its bearer token lives in `/opt/secrets/research-search.token`.
 
 ## Audio & RAG embeddings
 

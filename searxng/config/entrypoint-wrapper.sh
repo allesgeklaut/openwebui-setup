@@ -2,8 +2,8 @@
 # Inject secrets into a container-local copy of settings.yml at startup.
 # The repository's settings.yml carries only placeholders — the real values
 # live in exactly one place each, /opt/secrets (mounted read-only at
-# /run/secrets/*; the same one-place convention as litellm's
-# /opt/secrets/mistral.env):
+# /run/secrets/*; the same one-place convention as
+# /opt/secrets/litellm.key):
 #   __EXA_API_KEY__  <- /opt/secrets/exa.key              (keyed exaapi engine)
 #   __SCOUT_TOKEN__  <- /opt/secrets/research-search.token (web scout engine)
 #   SEARXNG_SECRET   <- /opt/secrets/searxng.secret       (exported below —

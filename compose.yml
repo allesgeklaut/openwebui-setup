@@ -91,8 +91,108 @@ services:
       - mcpo
       - searxng
       - research-search
+    networks:
+      - default
+      - scout-net
 
-  # Optional Mistral Web Scout backend for SearXNG's !scout engine.
+  # Allowlisting HTTP egress proxy: the single choke point for the sandboxed
+  # agent containers (deep-research, research-search). Those live on
+  # internal-only networks with no direct route anywhere; ALL their outbound
+  # traffic flows through this proxy, which allows public internet plus the
+  # litellm gateway (EP_ALLOW) and denies everything private.
+  egress-proxy:
+    build: ./egress-proxy
+    image: egress-proxy:local
+    container_name: egress-proxy
+    restart: unless-stopped
+    environment:
+      # Private-services allowlist: the litellm gateway on the LAN host.
+      # Everything private not listed here is denied; public stays allowed.
+      - EP_ALLOW=${LAN_IP}:4000
+    networks:
+      - default
+      - deep-research-net
+      - scout-net
+
+  # Local Deep Researcher: OpenCode SDK runner (bun, in-image) doing full
+  # autonomous research turns (keyless websearch via the local
+  # qwen3.8-flash-next through litellm), fail-closed report validation, and
+  # deterministic HTML report rendering. Fully self-hosted, no billed API.
+  # Reports are served Tailscale-only: the port binds the tailnet IP
+  # directly, so the socket does not exist on any LAN interface regardless
+  # of firewall state. Everything the runner touches leaves through
+  # egress-proxy (litellm included: DR_PROXY_KEEP_LAN_DIRECT=false).
+  deep-research:
+    build: ./deep-research
+    image: deep-research:local
+    container_name: deep-research
+    restart: unless-stopped
+    environment:
+      - DR_TOKEN_FILE=/run/secrets/deep-research.token
+      - DR_BUN=/usr/local/bin/bun
+      - DR_PORT=8300
+      # Base URL the runner's opencode.json resolves via {env:...} at load
+      # time; must be the litellm gateway listed in EP_ALLOW.
+      - DR_LITELLM_BASE_URL=http://${LAN_IP}:4000/v1
+      - DR_PUBLIC_BASE=http://${TAILSCALE_IP}:8300
+      - DR_PROXY=http://egress-proxy:3128
+      - DR_PROXY_KEEP_LAN_DIRECT=false
+      # Container-wide egress: the runner (via DR_PROXY), the service's
+      # asset mirroring, and the healthcheck all go via the allowlist proxy
+      # except explicit localhost.
+      - HTTP_PROXY=http://egress-proxy:3128
+      - HTTPS_PROXY=http://egress-proxy:3128
+      - http_proxy=http://egress-proxy:3128
+      - https_proxy=http://egress-proxy:3128
+      - NO_PROXY=localhost,127.0.0.1
+      - no_proxy=localhost,127.0.0.1
+    volumes:
+      - /opt/secrets/deep-research.token:/run/secrets/deep-research.token:ro
+      # The runner's model-provider config reads this exact path
+      # ({file:/opt/secrets/litellm.key}), identical to host-side runs.
+      - /opt/secrets/litellm.key:/opt/secrets/litellm.key:ro
+      - deep-research-reports:/app/state/reports
+    # NOTE: no ports here. Docker silently SKIPS port publishing for
+    # containers on internal-only networks (verified live) -- the reports UI
+    # is exposed through the reports-gateway TCP pipe instead.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8300/health', timeout=5).status == 200 else 1)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - deep-research-net
+
+  # Dumb TCP pipe for the deep-research reports UI: docker cannot publish
+  # ports for containers on internal-only networks, so this gateway lives on
+  # the default network (publishable, tailnet-IP-only bind) and forwards raw
+  # bytes to the sandboxed service. No logic, no agent code; capability URLs
+  # and token auth are still enforced by deep-research itself.
+  reports-gateway:
+    build: ./reports-gateway
+    image: reports-gateway:local
+    container_name: reports-gateway
+    restart: unless-stopped
+    environment:
+      - FORWARD_HOST=deep-research
+      - FORWARD_PORT=8300
+      - FORWARD_LISTEN_PORT=8300
+    ports:
+      # Tailscale-only bind: the socket does not exist on any LAN interface.
+      # start.sh exports TAILSCALE_IP from /opt/secrets/dr-research-url
+      # (single source); manual compose runs must export it themselves.
+      - "${TAILSCALE_IP:?export TAILSCALE_IP or run start.sh (it derives the tailnet IP from /opt/secrets/dr-research-url)}:8300:8300"
+    networks:
+      - default
+      - deep-research-net
+
+  # Local web-scout agent backend for SearXNG's !scout engine: an OpenCode SDK
+  # runner (bun, in-image) doing keyless websearch/webfetch through the local
+  # qwen3.8-flash-next via litellm — no billed Mistral agent conversations.
   # Also provides /fetch for Open WebUI's external-loader option.
   # Current defaults are SearXNG search + Open WebUI's direct HTTP loader.
   research-search:
@@ -101,17 +201,22 @@ services:
     container_name: research-search
     restart: unless-stopped
     environment:
-      # Same single source of truth as the litellm stack: the env-style key
-      # file is parsed for MISTRAL_API_KEY= at startup.
-      - MISTRAL_API_KEY_FILE=/run/secrets/mistral.env
       - RESEARCH_TOKEN_FILE=/run/secrets/research-search.token
-      - SCOUT_AGENT_ID=${SCOUT_AGENT_ID}
+      # bun inside the image; the ~/.bun default only exists on the host.
+      - SCOUT_BUN=/usr/local/bin/bun
       - PORT=8080
-      # Per-request fetch parallelism when the external loader is selected.
-      - FETCH_WORKERS=8
+      # Base URL the runner's opencode.json resolves via {env:...} at load
+      # time; must be the litellm gateway listed in EP_ALLOW.
+      - SCOUT_LITELLM_BASE_URL=http://${LAN_IP}:4000/v1
+      # Network sandbox: internal-only network, all runner egress (websearch,
+      # webfetch, litellm) through the allowlisting egress proxy.
+      - SCOUT_PROXY=http://egress-proxy:3128
+      - SCOUT_PROXY_KEEP_LAN_DIRECT=false
     volumes:
-      - /opt/secrets/mistral.env:/run/secrets/mistral.env:ro
       - /opt/secrets/research-search.token:/run/secrets/research-search.token:ro
+      # The runner's model-provider config reads this exact path
+      # ({file:/opt/secrets/litellm.key}), identical to host-side runs.
+      - /opt/secrets/litellm.key:/opt/secrets/litellm.key:ro
     healthcheck:
       test:
         - CMD
@@ -121,6 +226,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+    networks:
+      - scout-net
 
   # Optional ComfyUI-protocol bridge to RunPod serverless generation/editing.
   # Local ComfyUI serves both by default.
@@ -183,6 +290,8 @@ services:
       # able to modify the stacks tree. Write paths, if ever needed, should be
       # added as explicit narrow mounts instead of widening this one.
       - /opt/stacks:/stacks:ro
+      # API token for the local deep-research service (deep_research tool).
+      - /opt/secrets/deep-research.token:/run/secrets/deep-research.token:ro
     command: [ "--config", "/app/config.json", "--port", "8000" ]
     env_file:
       - /opt/secrets/webui.env
@@ -196,6 +305,7 @@ services:
       - default
       - stacks-shared
       - trilium
+      - deep-research-net
 
   # Native streamable-MCP endpoint for the ComfyUI tools. Open WebUI connects
   # to it directly (type: mcp) instead of going through mcpo's OpenAPI bridge,
@@ -251,9 +361,9 @@ services:
     volumes:
       - /opt/stacks/webui/searxng/config:/etc/searxng
       # Keyless-API engine modules (Exa/Tavily/TinyFish) plus the Web Scout
-      # engine (Mistral agent via research-search). SearXNG loads an
-      # engine module by file name from its package engines/ directory, so
-      # the repo files are mounted individually, read-only.
+      # engine (local OpenCode SDK runner via research-search). SearXNG
+      # loads an engine module by file name from its package engines/
+      # directory, so the repo files are mounted individually, read-only.
       - /opt/stacks/webui/searxng/engines/exa_keyless.py:/usr/local/searxng/searx/engines/exa_keyless.py:ro
       - /opt/stacks/webui/searxng/engines/tavily_keyless.py:/usr/local/searxng/searx/engines/tavily_keyless.py:ro
       - /opt/stacks/webui/searxng/engines/tinyfish_keyless.py:/usr/local/searxng/searx/engines/tinyfish_keyless.py:ro
@@ -271,9 +381,11 @@ services:
     # On stacks-shared so other stacks reach the engine directly at
     # http://searxng:8080 (the searxng-mcp tool server and the
     # trade-sentinel news pipeline) instead of the published LAN port.
+    # On scout-net to reach the sandboxed research-search (!scout engine).
     networks:
       - default
       - stacks-shared
+      - scout-net
     depends_on:
       - searxng-valkey
 
@@ -336,7 +448,14 @@ networks:
   trilium:
     external: true
     name: trilium_default
+  # Sandboxed agent networks: no external gateway; egress only via the
+  # allowlisting egress-proxy, which is attached to both.
+  deep-research-net:
+    internal: true
+  scout-net:
+    internal: true
 
 volumes:
   searxng-valkey-data:
   searxng-cache:
+  deep-research-reports:

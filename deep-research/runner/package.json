@@ -1,0 +1,14 @@
+{
+  "name": "deep-research-runner",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/sdk": "^2.4.3"
+  },
+  "devDependencies": {
+    "typescript": "^5"
+  }
+}

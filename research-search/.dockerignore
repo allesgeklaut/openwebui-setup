@@ -1,0 +1,9 @@
+# Build context: app.py + runner sources only. The runner's node_modules is
+# reinstalled reproducibly from bun.lock at build time; .state/ is runtime data
+# (XDG homes of the embedded host) and must never enter the image.
+runner/node_modules
+runner/.state
+__pycache__
+*.pyc
+.pytest_cache
+experiments

@@ -388,21 +388,22 @@ engines:
     tinyfish_categ: news
     timeout: 15.0
 
-  # web scout: the stack's own Mistral-agent-backed search (research-search
+  # web scout: the stack's own local-agent-backed search (research-search
   # service, POST /search). Consolidates every backend into SearXNG: each
-  # search runs one Web Scout agent conversation that harvests Mistral's
-  # web_search results. Billed per search (Mistral API) and slow (an agent
-  # round-trip, seconds) — unlike the flat/free API engines above — so it
-  # ships disabled: select it with !scout when Mistral-sourced results are
-  # wanted, or flip disabled to false to add it to the default fan-out.
+  # search runs one web-scout runner invocation — a keyless websearch
+  # through the local bolt slot (MiMo-9B via litellm) — no billed
+  # third-party agent conversations. An agent round-trip takes ~4-10 s
+  # warm and a cold on-demand boot (~8-12 s) still fits the budget, so it
+  # still ships disabled: select it with !scout when agent-sourced results
+  # are wanted, or flip disabled to false to add it to the default fan-out.
   # Token: __SCOUT_TOKEN__ placeholder, injected by entrypoint-wrapper.sh
   # from /opt/secrets/research-search.token (same pattern as __EXA_API_KEY__).
   # enable_http: the default network is https-only; research-search is a
   # plain-http internal service, so this engine opts into http.
-  # timeout 25: a scout conversation normally takes ~2-10s. Past 25s SearXNG
-  # gives up, but the agent conversation keeps running to completion on the
-  # research-search side (its own upstream timeout is 120s) — a slow search
-  # is still billed even though its results are discarded here.
+  # timeout 25: the service fails fast at its own 20 s runner deadline (503)
+  # and SearXNG drops the engine for that query. A cold bolt boot (~8-12 s
+  # via litellm's on-demand start) still fits inside that budget. Past 25 s
+  # SearXNG gives up on a slow search either way.
   - name: web scout
     engine: webscout
     shortcut: scout

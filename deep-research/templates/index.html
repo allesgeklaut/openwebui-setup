@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>deep-research // reports</title>
+<style>
+@font-face{
+  font-family:"JetBrainsMono NF";
+  src:url("/font-regular.ttf") format("truetype");
+  font-weight:400;font-style:normal;font-display:swap}
+@font-face{
+  font-family:"JetBrainsMono NF";
+  src:url("/font-bold.ttf") format("truetype");
+  font-weight:700;font-style:normal;font-display:swap}
+:root{
+  /* dracula */
+  --bg:#282a36; --bg2:#21222c; --panel:#21222c; --fg:#f8f8f2; --bright:#ffffff;
+  --dim:#8b9dc3; --line:#44475a; --line2:rgba(98,114,164,.45);
+  --cyan:#8be9fd; --green:#50fa7b; --mag:#ff79c6; --amber:#ffb86c; --red:#ff5555;
+  --purple:#bd93f9; --yellow:#f1fa8c;
+  --mono:"JetBrainsMono NF",ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0;border-radius:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:13px;line-height:1.6;min-height:100vh}
+.wrap{width:100%;max-width:none;margin:0 auto;padding:0 clamp(14px,2.4vw,36px) 90px}
+::selection{background:var(--purple);color:#282a36}
+
+.head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
+  padding:14px 0 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--dim)}
+.head .brand{color:var(--purple);font-weight:700;letter-spacing:.04em}
+.head .hq{flex:1;min-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prompt{margin:26px 0 6px;font-size:clamp(15px,2.6vw,21px);color:var(--dim);word-break:break-word}
+.prompt .dollar{color:var(--green)}
+.prompt .q{color:var(--bright)}
+.prompt .cursor{display:inline-block;width:.62em;height:1.15em;vertical-align:-.2em;
+  background:var(--cyan);margin-left:2px;animation:blink 1.15s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.sub{font-size:11px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase;margin-bottom:24px}
+
+.run-grid{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:820px){.run-grid{grid-template-columns:1fr 1fr}}
+@media(min-width:1360px){.run-grid{grid-template-columns:repeat(3,1fr)}}
+.run-card{border:1px solid var(--line);background:var(--panel);padding:0;transition:border-color .2s}
+.run-card:hover{border-color:var(--purple)}
+.run-head{display:flex;justify-content:space-between;align-items:center;gap:10px;
+  padding:8px 14px;border-bottom:1px solid var(--line)}
+.status{font-size:10px;font-weight:700;letter-spacing:.16em;padding:3px 8px;border:1px solid}
+.status.ok{color:var(--green);border-color:var(--green)}
+.status.warn{color:var(--amber);border-color:var(--amber)}
+.status.bad{color:var(--red);border-color:var(--red)}
+.run-id{font-size:10px;color:var(--dim);letter-spacing:.06em}
+.run-q{font-size:13px;font-weight:400;color:var(--bright);line-height:1.45;padding:12px 14px 4px;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.chip-row{display:flex;gap:0;flex-wrap:wrap;padding:8px 14px;font-size:11px;color:var(--dim);
+  border-top:1px dotted var(--line2);margin-top:8px}
+.chip{padding:0 12px;border-right:1px solid var(--line2)}
+.chip:first-child{padding-left:0}
+.chip:last-child{border-right:none}
+.card-actions{display:flex;gap:0;padding:0 14px 12px;margin-top:10px}
+.btn{
+  font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+  padding:7px 14px;border:1px solid var(--cyan);color:var(--cyan);background:none;
+  cursor:pointer;text-decoration:none;transition:all .15s}
+.btn:hover{background:var(--cyan);color:#282a36}
+.btn.danger{border-color:var(--mag);color:var(--mag)}
+.btn.danger:hover{background:var(--mag);color:#282a36}
+
+.empty{border:1px dashed var(--line);padding:60px 20px;text-align:center;color:var(--dim)}
+.empty-glyph{font-size:36px;color:var(--purple);margin-bottom:12px;animation:blink 2.4s steps(1) infinite}
+.mut{color:var(--dim)}
+
+dialog.dlg{background:var(--bg2);color:var(--fg);border:1px solid var(--mag);padding:24px 26px;max-width:460px;width:92%}
+dialog.dlg::backdrop{background:rgba(33,34,44,.72)}
+.dlg h3{font-size:15px;color:var(--mag);margin-bottom:8px;letter-spacing:.04em}
+.dlg p{font-size:12.5px;color:var(--dim);margin-bottom:16px;word-break:break-word}
+.dlg label{display:block;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.dlg input{width:100%;background:var(--bg);border:1px solid var(--line);padding:9px 11px;
+  color:var(--fg);font-family:var(--mono);font-size:12px;margin-bottom:14px;outline:none}
+.dlg input:focus{border-color:var(--mag)}
+.dlg-actions{display:flex;gap:0;justify-content:flex-end}
+.dlg-msg{font-size:11px;color:var(--red);margin:-8px 0 12px;min-height:14px}
+
+.foot{margin-top:30px;padding-top:12px;border-top:1px solid var(--line);
+  display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  font-size:10px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase}
+.foot b{color:var(--purple);font-weight:400}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="head">
+  <span class="brand">&#xF120; deep-research</span>
+  <span class="hq">// report archive</span>
+  <span>tailnet only · retained <!--@TTL_DAYS@--> days</span>
+</header>
+
+<div class="prompt"><span class="dollar">$</span> deep-research --list-reports<span class="cursor"></span></div>
+<div class="sub"><!--@COUNT@--> reports</div>
+
+<!--@CARDS@-->
+
+<footer class="foot">
+  <span>:: self-hosted · offline · no telemetry</span>
+  <span>view = capability key · delete = api token</span>
+</footer>
+</div>
+
+<dialog class="dlg" id="del-dlg">
+  <h3>rm --report</h3>
+  <p id="del-q"></p>
+  <label for="del-token">api token</label>
+  <input type="password" id="del-token" autocomplete="off" spellcheck="false" placeholder="paste deep-research token">
+  <div class="dlg-msg" id="del-msg"></div>
+  <div class="dlg-actions">
+    <button class="btn" id="del-cancel">cancel</button>
+    <button class="btn danger" id="del-confirm">delete</button>
+  </div>
+</dialog>
+
+<script>
+(function(){
+"use strict";
+var dlg = document.getElementById("del-dlg");
+var qEl = document.getElementById("del-q");
+var tokEl = document.getElementById("del-token");
+var msgEl = document.getElementById("del-msg");
+var target = null;
+
+document.querySelectorAll(".btn.danger").forEach(function(btn){
+  btn.addEventListener("click", function(){
+    target = btn.getAttribute("data-id");
+    qEl.textContent = btn.getAttribute("data-q") || target;
+    msgEl.textContent = "";
+    tokEl.value = "";
+    dlg.showModal();
+    tokEl.focus();
+  });
+});
+document.getElementById("del-cancel").addEventListener("click", function(){ dlg.close(); });
+dlg.addEventListener("cancel", function(e){ e.preventDefault(); dlg.close(); });
+document.getElementById("del-confirm").addEventListener("click", function(){
+  var token = tokEl.value.trim();
+  if(!token){ msgEl.textContent = "token required"; return; }
+  fetch("/reports/" + encodeURIComponent(target), {
+    method: "DELETE",
+    headers: { "Authorization": "Bearer " + token }
+  }).then(function(r){
+    if(r.status === 204){
+      dlg.close();
+      var card = document.querySelector('.run-card[data-id="' + CSS.escape(target) + '"]');
+      if(card){
+        card.style.transition = "opacity .3s ease";
+        card.style.opacity = "0";
+        setTimeout(function(){ card.remove(); if(!document.querySelector(".run-card")) location.reload(); }, 320);
+      }
+    } else if(r.status === 401){ msgEl.textContent = "wrong token"; }
+    else if(r.status === 404){ msgEl.textContent = "already gone"; setTimeout(function(){ dlg.close(); location.reload(); }, 700); }
+    else { msgEl.textContent = "error " + r.status; }
+  }).catch(function(){ msgEl.textContent = "network error"; });
+});
+})();
+</script>
+</body>
+</html>
