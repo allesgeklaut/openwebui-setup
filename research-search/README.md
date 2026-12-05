@@ -1,14 +1,15 @@
 # research-search
 
-Mistral Web Scout search and page-fetch adapter. In this stack, SearXNG's
+Local web-scout search and page-fetch adapter. In this stack, SearXNG's
 opt-in `!scout` engine calls `/search`. `/fetch` is available as an external
 Open WebUI loader, but **the current defaults are SearXNG search and direct
 HTTP page loading**, not this service.
 
-Only requests sent to this service use Mistral's search/fetch infrastructure.
-The service does not directly download target pages. Each search or fetched
-URL starts a billed agent conversation; cancellation/timeouts at the caller
-do not guarantee that the upstream conversation stops.
+All web access — searching AND page fetching — goes through the local
+web-scout runner (`runner/`: a bun + OpenCode SDK agent that performs
+exactly one keyless websearch or one webfetch per request, through the
+local `bolt` slot — MiMo-V2.6-Distill-Qwen-9B — via litellm). No billed
+third-party agent conversations; nothing here talks to Mistral.
 
 ## How it works
 
@@ -18,11 +19,11 @@ do not guarantee that the upstream conversation stops.
 - sends `Authorization: Bearer <web.search.external_web_search_api_key>`
 - expects back a JSON **list** of `{"link", "title", "snippet"}`
 
-The scout conversation's `web_search` tool results (url, title, description,
-snippets, rank) are normalized, deduped across the agent's multiple searches,
-and rank-ordered. No page content is fetched for search results — snippets
-only. The chat model can request a full page through the fetch loader whenever
-a specific result matters.
+The runner's websearch results (url, title, content) are parsed, deduped
+by url in rank order, and each snippet is capped (`SNIPPET_ENTRY_MAX`,
+500 chars by default). No page content is fetched for search results —
+snippets only. The chat model can request a full page through the fetch
+loader whenever a specific result matters.
 
 **Fetch contract** (Open WebUI `external` web loader):
 
@@ -30,25 +31,39 @@ a specific result matters.
 - sends `Authorization: Bearer <web.loader.external_web_loader_api_key>`
 - expects back a JSON **list** of `{"page_content", "metadata"}`
 
-Per URL: the scout agent opens the page and this service harvests the
-opened page text. Pages cut by Mistral's 32768-char tool cap come back with
-`metadata.truncated = true` and a truncation note inside `page_content`.
-If the open never happens, the page's own SERP entry (description +
-snippets) serves as text with `metadata.fetch_mode = "serp"`. A refused
-open (`can_open=false` plus the fetcher's canned refusal sentence) counts
-as a failed open: the refusal is never returned as page content, and the
-URL 502s when no SERP entry exists either.
+Per URL: the runner webfetches the page (markdown-converted, `data:` image
+URIs stripped; `metadata.truncated` reflects the runner's 5 MiB content
+cap). URLs pointing at private/reserved address ranges or compose service
+names are rejected before any fetch (SSRF guard; validate-then-fetch, so
+DNS rebinding remains a documented residual risk). A failed or refused
+fetch drops that URL; if every requested URL fails, the request 502s.
+
+**Deployment note:** in the sandboxed compose stack, `scout-net` is an
+internal-only network with no external DNS, and the fetch guard resolves
+hostnames fail-closed (`dns.lookup`), so `/fetch` rejects every URL there.
+`/fetch` only works when the service runs with external DNS (host-side);
+inside the sandbox, web access happens through the runner's own tools and
+the egress proxy instead.
 
 ## Limits
 
 - Search returns snippets, not full pages or a synthesized answer.
-- Mistral's tool channel limits page text to about 32K characters. Truncated
-  output is flagged; the service cannot paginate the upstream page text.
-- A refused/blocked open falls back to SERP snippets, then HTTP 502 if no
-  usable snippets exist. Refusal messages are not returned as page content.
-- Calls can take seconds or longer and incur Mistral usage charges.
-- Open WebUI may probe URLs or route binary documents to Tika outside this
-  service; selecting it does not make the entire stack Mistral-only.
+- Latency: ~4–10 s warm. Cold requests (after litellm's idle-stop) pay the
+  on-demand bolt container boot (~8–12 s) — still inside the 20 s runner
+  deadline, so cold searches return results too; anything slower degrades
+  to the fail-fast 503.
+- Concurrency: at most `SCOUT_MAX_CONCURRENT` (3) concurrent runner
+  invocations across search and fetch; requests beyond that wait up to 5 s
+  and then get 503 `overloaded`.
+
+## Privacy
+
+- Searches go to the keyless search providers from this host's IP — the
+  same as SearXNG's own engines.
+- Page fetches originate from this host too; `SCOUT_PROXY` routes the
+  runner's web egress through a proxy when that matters (default off).
+- The service itself performs no direct HTTP fetching — all page access
+  happens inside the runner, behind its SSRF guard.
 
 ## Configuration
 
@@ -56,21 +71,29 @@ Environment:
 
 | Var | Meaning | Default |
 |---|---|---|
-| `MISTRAL_API_KEY_FILE` | Env-style file with `MISTRAL_API_KEY=` (shared with litellm) | — |
-| `MISTRAL_API_KEY` | Inline Mistral key (fallback) | — |
 | `RESEARCH_TOKEN_FILE` | File containing the shared bearer token | — |
 | `RESEARCH_TOKEN` | Inline bearer token (fallback) | — |
-| `SCOUT_AGENT_ID` | Mistral agent id for search/fetch | — |
-| `MISTRAL_API_URL` | Mistral conversations endpoint | `https://api.mistral.ai/v1/conversations` |
-| `MISTRAL_TIMEOUT` | Mistral request timeout (seconds) | `120` |
+| `SCOUT_BUN` | bun binary for the runner | `~/.bun/bin/bun` (compose sets `/usr/local/bin/bun`) |
+| `SCOUT_DEADLINE` | Per-request runner deadline (seconds) | `20` |
+| `SCOUT_MAX_CONCURRENT` | Concurrent runner invocations | `3` |
+| `SCOUT_PROXY` | Optional egress proxy for the runner's web traffic | unset (direct) |
+| `SCOUT_PROXY_LAN_HOSTS` | LAN hosts kept direct while `SCOUT_PROXY_KEEP_LAN_DIRECT` is on | empty |
+| `SCOUT_LITELLM_BASE_URL` | litellm gateway base URL, resolved by the runner's `opencode.json` via `{env:...}` | unset |
+| `SNIPPET_ENTRY_MAX` / `SNIPPET_MAX` | Per-entry / absolute snippet caps (chars) | `500` / `8000` |
 | `DEFAULT_COUNT` / `MAX_COUNT` | Result count fallback / hard cap | `8` / `20` |
-| `SNIPPET_MAX` | Max total snippet length (chars) | `8000` |
 | `MAX_URLS` | Max URLs accepted per fetch request | `20` |
-| `FETCH_WORKERS` | Parallel fetch workers per request | `4` (compose sets `8`) |
 | `PORT` | Listen port | `8080` |
 
-The Mistral key **and** bearer token are required: the service refuses to
-start without them, so it cannot come up with auth silently disabled.
+The bearer token is required: the service refuses to start without it, so
+it cannot come up with auth silently disabled. Startup also verifies the
+bun binary and the runner script (fail-closed, no Mistral credentials
+involved anymore).
+
+When `SCOUT_PROXY` is set it becomes the runner's `HTTP(S)_PROXY`.
+`NO_PROXY` is extended by the hosts from `SCOUT_PROXY_LAN_HOSTS`
+(comma-separated, default empty) — only hosts listed there stay direct;
+with the default empty list, litellm is proxied as well, exactly like the
+deployed container (which sets `SCOUT_PROXY_KEEP_LAN_DIRECT=false`).
 
 To opt into this service directly, use Open WebUI's administration settings
 (not direct database writes). These settings are **alternatives**, not the
@@ -86,17 +109,21 @@ current default configuration:
 | `web.loader.external_web_loader_api_key` | token in `/opt/secrets/research-search.token` |
 
 The search and loader options can be selected independently. In native
-tool-calling mode the chat model chooses pages to fetch; the forced pipeline
-fetches result pages automatically unless bypassed. This service's
-`FETCH_WORKERS`, not the external loader's concurrency setting, controls
-parallel fetches within a request.
+tool-calling mode the chat model chooses pages to fetch; the forced
+pipeline fetches result pages automatically unless bypassed.
 
-Secrets live outside the repo: `/opt/secrets/mistral.env` (shared with the
-litellm stack) and `/opt/secrets/research-search.token`. The service is
-internal-only (no published ports).
+Secrets live outside the repo: `/opt/secrets/research-search.token`
+(service bearer token) and `/opt/secrets/litellm.key` (read directly by
+the runner's model-provider config, same file the litellm stack uses).
+The service is internal-only (no published ports).
+
+## Runner
+
+See [runner/README.md](runner/README.md) for the runner CLI, its JSON
+output contract, the SSRF pre-validation rules, the XDG environment
+convention, and the `SCOUT_PROXY` egress lever.
 
 ## Tests
 
-`python3 test_app.py` — unit tests for the search-entry, page-text and
-truncation-detection parsing (including the truncated-JSON salvage),
-stdlib only, runs on host.
+`python3 test_app.py` — offline unit tests (the runner seam is mocked;
+stdlib only, runs on host).

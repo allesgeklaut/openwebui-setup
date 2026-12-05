@@ -1,0 +1,9 @@
+# Build context: app.py + report.py + templates/vendor + runner sources only.
+# The runner's node_modules is reinstalled reproducibly from bun.lock at
+# build time; .state/ is runtime data and must never enter the image.
+runner/node_modules
+runner/.state
+state
+__pycache__
+*.pyc
+.pytest_cache

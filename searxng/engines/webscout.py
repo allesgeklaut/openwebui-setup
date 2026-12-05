@@ -1,20 +1,25 @@
 # SPDX-License-Identifier: MIT
-"""Web search via the local ``research-search`` service (Mistral "Web Scout").
+"""Web search via the local ``research-search`` service (local "web scout").
 
 The stack's own agent-backed search: :ref:`research-search/app.py` serves
 ``POST /search {"query", "count"}`` → ``[{"link", "title", "snippet"}]``,
-running one Web Scout Mistral Studio agent conversation per search (the agent
-does the searching, this service harvests the raw tool results). Adding it
-here makes SearXNG the single consolidated entry point over every search
-backend: the keyed Exa API, the keyless APIs, and the Mistral agent.
+running one web-scout runner invocation per search — a bun + OpenCode SDK
+process that performs one keyless websearch through the local bolt slot
+(MiMo-9B via litellm) and prints the harvested results; the agent
+never synthesizes anything. Adding it here makes SearXNG the single
+consolidated entry point over every search backend: the keyed Exa API,
+the keyless APIs, and the local agent.
 
 Differences from the other engines worth knowing:
 
-- **Cost**: every search is a Mistral agent conversation (billed), unlike the
-  free/flat-priced API engines.
-- **Latency**: an agent round-trip takes seconds, not milliseconds — this is
-  by far the slowest engine on the instance.
-- **Privacy**: target sites see Mistral's fetchers, never this host's IP.
+- **Cost**: unbilled — the runner uses the keyless built-in websearch and
+  the local model (GPU time only), unlike the keyed API engines.
+- **Latency**: an agent round-trip takes ~4-10 s warm; a cold request pays
+  the on-demand bolt container boot (~8-12 s) but still answers — still
+  the slowest engine on the instance, so it stays opt-in.
+- **Privacy**: searches go to the keyless providers from this host's IP,
+  the same as SearXNG's other engines; the optional ``SCOUT_PROXY`` on the
+  research-search side routes the runner's egress through a proxy.
 
 The bearer token is injected at container startup by ``entrypoint-wrapper.sh``
 (the ``__SCOUT_TOKEN__`` placeholder pattern, same as ``__EXA_API_KEY__``);
@@ -30,7 +35,7 @@ if t.TYPE_CHECKING:
     from searx.search.processors import OnlineParams
 
 about = {
-    "website": "https://mistral.ai",
+    "website": "https://opencode.ai",
     "wikidata_id": None,
     "official_api_documentation": None,
     "use_official_api": True,

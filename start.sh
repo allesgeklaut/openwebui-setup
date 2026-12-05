@@ -19,7 +19,7 @@ fi
 # Note: mcpo has no secret-file support, so rendering writes real values into
 # the generated config.json (mounted read-only into the container).
 SECRETS_DIR="/opt/secrets"
-for SECRETS_FILE in "$SECRETS_DIR/webui.env" "$SECRETS_DIR/trainlocks.env" "$SECRETS_DIR/mistral.env"; do
+for SECRETS_FILE in "$SECRETS_DIR/webui.env" "$SECRETS_DIR/trainlocks.env"; do
   if [ -f "$SECRETS_FILE" ]; then
     set -a
     . "$SECRETS_FILE"
@@ -36,6 +36,21 @@ if [ -f "$ENV_FILE" ]; then
   . "$ENV_FILE"
   set +a
 fi
+
+# Single source for the deep-research reports URL: /opt/secrets/dr-research-url.
+# start.sh exports TAILSCALE_IP (compose port bind + DR_PUBLIC_BASE) from it,
+# so the tailnet address lives in exactly one file.
+DR_URL_FILE="$SECRETS_DIR/dr-research-url"
+if [ ! -f "$DR_URL_FILE" ]; then
+  echo "Error: $DR_URL_FILE missing (canonical deep-research reports URL)" >&2
+  exit 1
+fi
+TAILSCALE_IP="$(sed -nE 's#^https?://([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+).*$#\1#p' "$DR_URL_FILE")"
+if [ -z "$TAILSCALE_IP" ]; then
+  echo "Error: cannot parse a tailnet IPv4 from $DR_URL_FILE" >&2
+  exit 1
+fi
+export TAILSCALE_IP
 
 TEMP_CONFIG=$(mktemp "$SECRETS_DIR/mcpo-config.XXXXXX")
 trap 'rm -f "$TEMP_CONFIG"' EXIT
