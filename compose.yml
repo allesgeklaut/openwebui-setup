@@ -137,8 +137,10 @@ services:
       - DR_PUBLIC_BASE=http://${TAILSCALE_IP}:8300
       # 45-minute budget: an xhigh research turn needs ~35-40 min warm, and
       # the strata cold start (litellm unloads after 15 min idle) eats several
-      # minutes of it. MCP/client timeouts sit 60s above this
-      # (DEEP_RESEARCH_TIMEOUT / opencode mcp timeout).
+      # minutes of it. The MCP front's own default timeout covers this plus
+      # the watchdog grace (deadline 2700 + 60 + margin = 2820); clients do
+      # not set DEEP_RESEARCH_TIMEOUT, only their outer tool timeouts sit
+      # just above it.
       - DR_DEADLINE=2700
       - DR_PROXY=http://egress-proxy:3128
       - DR_PROXY_KEEP_LAN_DIRECT=false

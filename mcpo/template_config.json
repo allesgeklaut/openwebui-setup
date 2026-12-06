@@ -47,8 +47,7 @@
       ],
       "env": {
         "DR_RESEARCH_URL": "http://deep-research:8300",
-        "DR_TOKEN_FILE": "/run/secrets/deep-research.token",
-        "DEEP_RESEARCH_TIMEOUT": "1860"
+        "DR_TOKEN_FILE": "/run/secrets/deep-research.token"
       }
     }
   }

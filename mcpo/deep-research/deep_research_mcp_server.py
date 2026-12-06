@@ -23,8 +23,10 @@ from fastmcp import FastMCP
 DR_RESEARCH_URL = os.environ.get("DR_RESEARCH_URL", "http://deep-research:8300").rstrip("/")
 DR_TOKEN_FILE = os.environ.get("DR_TOKEN_FILE", "/opt/secrets/deep-research.token")
 # One full research turn legitimately takes minutes (multiple searches,
-# page opens, verification); the runner self-limits at DR_DEADLINE.
-TIMEOUT_SECONDS = float(os.environ.get("DEEP_RESEARCH_TIMEOUT", 1260))
+# page opens, verification). The default covers the service's worst case
+# (DR_DEADLINE 2700 + watchdog grace 60 + margin) so clients never need
+# to set it; DEEP_RESEARCH_TIMEOUT stays as an override knob.
+TIMEOUT_SECONDS = float(os.environ.get("DEEP_RESEARCH_TIMEOUT", 2820))
 
 
 def _load_token() -> str:
