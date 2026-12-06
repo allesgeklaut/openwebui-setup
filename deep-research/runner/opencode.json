@@ -40,7 +40,7 @@
             "output": 16384
           },
           "modalities": {
-            "input": ["text"],
+            "input": ["text", "image"],
             "output": ["text"]
           },
           "settings": {
