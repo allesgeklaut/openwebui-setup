@@ -95,7 +95,7 @@ try:
         (BASE_DIR / "runner" / "opencode.json").read_text(encoding="utf-8"))
     MODEL_ID = _runner_cfg["agents"][_runner_cfg["default_agent"]]["model"]
     MODEL_ID = MODEL_ID.split("/", 1)[-1]
-except (OSError, ValueError, KeyError):
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
     pass
 # Watchdog grace past the runner's own deadline before the service kills it.
 _GRACE_SECONDS = 60.0

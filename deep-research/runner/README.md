@@ -64,12 +64,11 @@ error and exits 3. The orchestrator owns the full report contract.
 
 ## Agent config (opencode.json)
 
-- Provider `llama-cpp` (local strata/qfn box) with model
-  `qwen3.8-flash-next` and variants `none/low/medium/xhigh`; the agent pins
-  `llama-cpp/qwen3.8-flash-next#medium` (the `#variant` suffix is required —
-  a slash suffix silently falls back to OpenCode's free tier). The provider
-  `baseURL` is `{env:DR_LITELLM_BASE_URL}` — set it to the litellm gateway
-  (compose passes `http://${LAN_IP}:4000/v1`) before running the agent.
+- Provider `llama-cpp` (local strata/qfn box); the model, its variants and
+  the agent's pin live in this `opencode.json` (the `#variant` suffix is
+  required — a slash suffix silently falls back to OpenCode's free tier). The
+  provider `baseURL` is `{env:DR_LITELLM_BASE_URL}` — set it to the litellm
+  gateway (compose passes `http://${LAN_IP}:4000/v1`) before running the agent.
 - `websearch.provider: "random"` (keyless rotating search backends).
 - Agent `deep-researcher` (mode `primary`, `steps: 40`) with the proven P0
   research-methodology system prompt: decompose into angles, one websearch

@@ -1275,5 +1275,14 @@ class StartupChecks(unittest.TestCase):
         self.assertTrue(any("chart.umd.js" in m for m in missing))
 
 
+class ModelIdLabel(unittest.TestCase):
+    def test_model_id_follows_the_runner_config(self):
+        cfg = json.loads(
+            (app.BASE_DIR / "runner" / "opencode.json").read_text(encoding="utf-8"))
+        expected = cfg["agents"][cfg["default_agent"]]["model"].split("/", 1)[-1]
+        self.assertEqual(app.MODEL_ID, expected)
+        self.assertNotEqual(app.MODEL_ID, "unknown")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

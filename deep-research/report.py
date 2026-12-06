@@ -654,7 +654,7 @@ def _statline(stats: dict, n_sources: int, meta: dict) -> str:
     ]
     items.append(f'<span class="s"><b>{dur}</b><span class="lab">runtime</span></span>')
     items.append(
-        f'<span class="s"><b>{_esc(meta.get("model", "qwen4-35b#xhigh"))}</b>'
+        f'<span class="s"><b>{_esc(meta.get("model", "unknown"))}</b>'
         f'<span class="lab">model</span></span>'
     )
     return f'<div class="statline">{"".join(items)}</div>'
