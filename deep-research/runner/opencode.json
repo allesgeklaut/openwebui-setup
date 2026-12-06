@@ -24,10 +24,10 @@
             "output": ["text"]
           },
           "settings": {
-            "reasoningEffort": "xhigh"
+            "reasoningEffort": "high"
           },
           "variants": [
-            { "id": "none", "settings": { "reasoningEffort": "none" } },
+            { "id": "none", "settings": { "reasoningEffort": "off" } },
             { "id": "low", "settings": { "reasoningEffort": "low" } },
             { "id": "high", "settings": { "reasoningEffort": "high" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh" } }
@@ -44,12 +44,12 @@
             "output": ["text"]
           },
           "settings": {
-            "reasoningEffort": "xhigh"
+            "reasoningEffort": "medium"
           },
           "variants": [
             { "id": "none", "settings": { "reasoningEffort": "none" } },
             { "id": "low", "settings": { "reasoningEffort": "low" } },
-            { "id": "high", "settings": { "reasoningEffort": "high" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh" } }
           ]
         }
