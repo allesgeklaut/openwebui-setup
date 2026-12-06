@@ -87,7 +87,16 @@ MAX_BODY_BYTES = _env_int("DR_MAX_BODY_BYTES", 64 * 1024) or 64 * 1024
 QUESTION_MAX = 2000
 MAX_ASSET_BYTES = 5 * 1024 * 1024
 SEM_WAIT_SECONDS = 2.0
-MODEL_ID = "qwen4-35b#xhigh"
+MODEL_ID = "unknown"
+try:
+    # The runner's own config is the single source of truth for the model;
+    # the meta.json label follows it instead of naming a route here.
+    _runner_cfg = json.loads(
+        (BASE_DIR / "runner" / "opencode.json").read_text(encoding="utf-8"))
+    MODEL_ID = _runner_cfg["agents"][_runner_cfg["default_agent"]]["model"]
+    MODEL_ID = MODEL_ID.split("/", 1)[-1]
+except (OSError, ValueError, KeyError):
+    pass
 # Watchdog grace past the runner's own deadline before the service kills it.
 _GRACE_SECONDS = 60.0
 
