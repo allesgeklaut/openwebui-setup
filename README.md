@@ -227,15 +227,31 @@ knowledge bases through Open WebUI before using their stored embeddings.
 
 ### Image generation & editing (`workflows/`)
 
-Open WebUI's ComfyUI engine drives the local stack (`../comfyui`) on
-**Qwen-Image-2.1-Turbo** for generation and editing, via the lifecycle proxy
-`http://<LAN_IP>:8189` (details in `../litellm/README.md`). The live config is
-the `config` table of the gitignored `data/webui.db`; the workflow files here
-are its reproducible mirror. Active in Open WebUI:
-`qwen_image_2_1_turbo_{t2i,edit}_api.json`. The base variants remain available
-as alternatives.
+**Current default (since 2026-12-12):** image generation and editing run on
+the `ChatGPT Images` connection — the openai-type image connection at
+`http://chatgpt-images:8180/v1`, model `chatgpt-image`
+(`../litellm/chatgpt_images/`). Switch or restore it with that stack's
+`configure_webui.py`. Open WebUI v0.13+ serves images through the
+**connections framework**: `images.connections` plus
+`image_generation.default_model` / `images.edit.default_model`
+(`{connection_id}:{model_id}`) are what `/images/generations` and
+`/images/edit` resolve; the legacy single-engine keys
+(`image_generation.engine` etc.) are inert once `images.connections` exists.
 
-Settings (Admin → Settings → Images; stored under these configuration keys):
+The ComfyUI connection below is retained but **disabled** — ComfyUI is used
+from Open WebUI only through its MCP. The material stays as the reproducible
+mirror for re-enabling it. Open WebUI's ComfyUI engine drives the local stack
+(`../comfyui`) on **Qwen-Image-2.1-Turbo** for generation and editing, via the
+lifecycle proxy `http://<LAN_IP>:8189` (details in `../litellm/README.md`).
+The live config is the `config` table of the gitignored `data/webui.db`;
+the workflow files here are its reproducible mirror. Workflows:
+`qwen_image_2_1_turbo_{t2i,edit}_api.json`. The base variants remain
+available as alternatives.
+
+Settings for the ComfyUI connection (Admin → Settings → Images; on migration
+the legacy settings land in the connection — `engine`, `base_url` and
+`api_key` become its `type`, `url` and `key`, the rest its `config`, with
+edit keys under `edit_` names):
 
 | Key | Value |
 |---|---|
@@ -289,9 +305,11 @@ the base variants (the ids/keys above are Turbo-specific): generation adds
 keeping `prompt`→5, `model`→1 and `width`→5 (`resolution`) unchanged.
 
 **Alternatives:** the `runpod` Compose profile enables the optional
-[RunPod bridge](runpod-bridge/README.md). The companion `chatgpt-images` adapter
-(`../litellm/chatgpt_images/`) can also serve both image engines; its
-`configure_webui.py` switches the Open WebUI configuration.
+[RunPod bridge](runpod-bridge/README.md). The `chatgpt-images` adapter
+(`../litellm/chatgpt_images/`) is the **active default** for both image
+generation and editing; its `configure_webui.py` manages the Open WebUI
+image connection and the two default-model keys, and disables the ComfyUI
+connection (kept for rollback).
 
 ### ComfyUI MCP (`comfyui-mcp`)
 
