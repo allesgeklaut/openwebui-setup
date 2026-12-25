@@ -16,7 +16,7 @@
         "bolt": {
           "name": "bolt",
           "limit": {
-            "context": 131072,
+            "context": 65536,
             "output": 8192
           },
           "modalities": {

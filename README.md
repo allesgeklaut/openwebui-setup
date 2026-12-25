@@ -136,7 +136,7 @@ Opt-in engines (registered but off the default fan-out; select with their
 shortcut, e.g. `!scout`, or flip `disabled: false` to make them default):
 
 - `web scout` (`!scout`) — local-agent search via `research-search`: one
-  keyless websearch per query through the local bolt slot (MiMo-9B,
+  keyless websearch per query through the local bolt slot (Nemotron 3.5 Bolt,
   OpenCode SDK runner). Unbilled; slower than a direct API engine (~4–10 s
   warm, and cold requests still answer in ~10 s after the on-demand
   container boot). Authentication uses
@@ -196,7 +196,7 @@ The [research-search service](research-search/README.md) provides local-agent
 search for SearXNG's opt-in `!scout` engine and an optional external page
 loader. It is not Open WebUI's default search or loader. Each call runs the
 web-scout runner (keyless websearch/webfetch through the local bolt slot —
-MiMo-9B via litellm) — unbilled, no third-party agent conversations.
+Nemotron 3.5 Bolt via litellm) — unbilled, no third-party agent conversations.
 Its bearer token lives in `/opt/secrets/research-search.token`.
 
 ## Audio & RAG embeddings

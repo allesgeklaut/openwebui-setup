@@ -51,7 +51,7 @@ Errors: `{"ok":false,"mode":...,"error":"url_forbidden"|"no_results"|"tool_faile
   so no host/repo config (MCP servers, plugins) leaks in.
 - Creates one session with agent `web-scout` (deny-all permissions, only
   `websearch` + `webfetch` allowed, model `llama-cpp/bolt#none` — the small
-  MiMo-9B slot via litellm, thinking off, cold boot ~8-12 s fits the 20 s
+  Nemotron 3.5 Bolt slot via litellm, thinking off, cold boot ~4-6 s fits the 20 s
   deadline, steps 6) and sends `SEARCH: <query>` / `FETCH: <url>`. The
   provider `baseURL` is `{env:SCOUT_LITELLM_BASE_URL}` — set it to the
   litellm gateway (compose passes `http://${LAN_IP}:4000/v1`).

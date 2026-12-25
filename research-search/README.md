@@ -8,7 +8,7 @@ HTTP page loading**, not this service.
 All web access — searching AND page fetching — goes through the local
 web-scout runner (`runner/`: a bun + OpenCode SDK agent that performs
 exactly one keyless websearch or one webfetch per request, through the
-local `bolt` slot — MiMo-V2.6-Distill-Qwen-9B — via litellm). No billed
+local `bolt` slot — Nemotron 3.5 Bolt — via litellm). No billed
 third-party agent conversations; nothing here talks to Mistral.
 
 ## How it works
@@ -49,7 +49,7 @@ the egress proxy instead.
 
 - Search returns snippets, not full pages or a synthesized answer.
 - Latency: ~4–10 s warm. Cold requests (after litellm's idle-stop) pay the
-  on-demand bolt container boot (~8–12 s) — still inside the 20 s runner
+  on-demand bolt container boot (~4–6 s) — still inside the 20 s runner
   deadline, so cold searches return results too; anything slower degrades
   to the fail-fast 503.
 - Concurrency: at most `SCOUT_MAX_CONCURRENT` (3) concurrent runner
