@@ -136,8 +136,8 @@ services:
       - DR_LITELLM_BASE_URL=http://${LAN_IP}:4000/v1
       - DR_PUBLIC_BASE=http://${TAILSCALE_IP}:8300
       # 45-minute budget: an xhigh research turn needs ~35-40 min warm, and
-      # the strata cold start (litellm unloads after 15 min idle) eats several
-      # minutes of it. The MCP front's own default timeout covers this plus
+      # a model cold start (litellm unloads after 15 min idle) takes part
+      # of it. The MCP front's own default timeout covers this plus
       # the watchdog grace (deadline 2700 + 60 + margin = 2820); clients do
       # not set DEEP_RESEARCH_TIMEOUT, only their outer tool timeouts match
       # it (2820).
@@ -199,7 +199,7 @@ services:
 
   # Local web-scout agent backend for SearXNG's !scout engine: an OpenCode SDK
   # runner (bun, in-image) doing keyless websearch/webfetch through the local
-  # qwen3.8-flash-next via litellm — no billed Mistral agent conversations.
+  # bolt model via litellm — no billed Mistral agent conversations.
   # Also provides /fetch for Open WebUI's external-loader option.
   # Current defaults are SearXNG search + Open WebUI's direct HTTP loader.
   research-search:

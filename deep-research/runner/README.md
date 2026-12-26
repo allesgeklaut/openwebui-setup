@@ -64,7 +64,7 @@ error and exits 3. The orchestrator owns the full report contract.
 
 ## Agent config (opencode.json)
 
-- Provider `llama-cpp` (local strata/qfn box); the model, its variants and
+- Provider `llama-cpp` (the local models); the model, its variants and
   the agent's pin live in this `opencode.json` (the `#variant` suffix is
   required — a slash suffix silently falls back to OpenCode's free tier). The
   provider `baseURL` is `{env:DR_LITELLM_BASE_URL}` — set it to the litellm

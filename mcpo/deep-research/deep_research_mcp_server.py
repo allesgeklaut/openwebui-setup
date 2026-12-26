@@ -2,7 +2,7 @@
 
 Exposes one tool, deep_research(question), which runs a full autonomous
 research turn on the self-hosted stack (OpenCode SDK runner, local
-qwen3.8-flash-next via litellm, keyless websearch; minutes, no billed API)
+qwen4-35b via litellm, keyless websearch; minutes, no billed API)
 and returns the structured report with numbered markdown citations plus a
 link to the rendered HTML report.
 
