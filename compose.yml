@@ -362,6 +362,9 @@ services:
     environment:
       - SEARXNG_BASE_URL=http://${LAN_IP}:8081/
       - SEARXNG_VALKEY_URL=valkey://searxng-valkey:6379/0
+      # Sent to Wikipedia, Wikidata and OpenStreetMap in the User-Agent, as
+      # their policies ask. Without it these engines do not load.
+      - SEARXNG_CONTACT_URL=${SEARXNG_CONTACT_URL:-}
       - UWSGI_WORKERS=2
       - UWSGI_THREADS=4
     volumes:

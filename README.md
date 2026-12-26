@@ -148,7 +148,9 @@ shortcut, e.g. `!scout`, or flip `disabled: false` to make them default):
 General searches also include DuckDuckGo. Startpage (`!sp`), Brave (`!br`) and
 Mojeek (`!mjk`) are off since 2026-12-26: they only returned errors, and SearXNG
 waits for its slowest engine, so a hanging Mojeek made every search take 15 s.
-Wikipedia does not load without `general.contact_url`. CAPTCHA/access-denied suspension is one day; 429
+Wikipedia answers
+short queries that match an article title; it needs `SEARXNG_CONTACT_URL` in
+`.env`, a public contact URL that is sent to Wikimedia. CAPTCHA/access-denied suspension is one day; 429
 suspension is one minute (in memory, reset on restart). General Bing/Google
 engines are off; other categories have their own defaults. News defaults are
 `exaapi` and `tinyfish news`.

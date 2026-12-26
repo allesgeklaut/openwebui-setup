@@ -588,8 +588,8 @@ engines:
   - name: wikipedia
     engine: wikipedia
     shortcut: wp
-    # add "list" to the array to get results in the results list
-    display_type: ["infobox"]
+    # "list" is needed for Open WebUI: it reads results and ignores info boxes.
+    display_type: ["infobox", "list"]
     categories: [general]
 
   - name: bilibili
