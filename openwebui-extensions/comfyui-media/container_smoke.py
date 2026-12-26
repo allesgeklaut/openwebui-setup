@@ -24,7 +24,11 @@ async def main():
     from open_webui.models.files import Files
     from open_webui.models.users import Users
     from open_webui.storage.provider import Storage
-    from open_webui import tasks
+    try:
+        from open_webui import runs as tasks
+    except ImportError:  # Open WebUI before 0.14
+        from open_webui import tasks
+    items = "item_runs" if hasattr(tasks, "item_runs") else "item_tasks"
 
     if "--cleanup" in sys.argv:
         state = json.loads(STATE.read_text())
@@ -71,14 +75,17 @@ async def main():
     emitter = AsyncMock()
     function = media.Filter()
     body = {"messages": [{"role": "user", "content": "unchanged poster context"}]}
-    with patch.object(tasks, "item_tasks", {chat_id: ["media-smoke"]}), \
+    with patch.object(tasks, items, {chat_id: ["media-smoke"]}), \
          patch.object(tasks, "response_streams", {}):
         await tasks.save_response_stream(None, "media-smoke", chat_id, message_id, tool_output)
         assert media.video_sources((await media.owned_response(owner, metadata, request))["output"]) == [filename]
         # Another response's stream must not authorize a file.
-        tasks.response_streams["media-smoke"]["message_id"] = "other-message"
+        stream = tasks.response_streams["media-smoke"]
+        # 0.14 keeps [snapshot, *events]; older versions keep the snapshot alone.
+        snapshot = stream[0] if isinstance(stream, list) else stream
+        snapshot["message_id"] = "other-message"
         assert media.video_sources((await media.owned_response(owner, metadata, request))["output"]) == []
-        tasks.response_streams["media-smoke"]["message_id"] = message_id
+        snapshot["message_id"] = message_id
         try:
             await media.owned_response({"id": str(uuid.uuid4())}, metadata, request)
         except ValueError:

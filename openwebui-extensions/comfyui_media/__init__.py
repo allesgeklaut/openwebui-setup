@@ -77,7 +77,10 @@ def read_video(filename):
 async def owned_response(user, metadata, request):
     """Read server-side provenance, never model-supplied messages or URLs."""
     from open_webui.models.chats import Chats
-    from open_webui.tasks import get_response_streams_by_chat_id
+    try:
+        from open_webui.runs import get_response_streams_by_chat_id
+    except ModuleNotFoundError:  # Open WebUI before 0.14
+        from open_webui.tasks import get_response_streams_by_chat_id
 
     user_id = (user or {}).get("id")
     chat_id, message_id = (metadata or {}).get("chat_id"), (metadata or {}).get("message_id")

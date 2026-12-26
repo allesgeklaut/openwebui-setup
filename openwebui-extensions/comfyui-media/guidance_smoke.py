@@ -18,7 +18,12 @@ import comfyui_media as media
 
 
 async def main():
-    from open_webui import config, tasks
+    from open_webui import config
+    try:
+        from open_webui import runs as tasks
+    except ImportError:  # Open WebUI before 0.14
+        from open_webui import tasks
+    items = "item_runs" if hasattr(tasks, "item_runs") else "item_tasks"
     from open_webui.models.chats import Chats
     from open_webui.models.files import Files
     from open_webui.routers.openai import convert_to_responses_payload
@@ -61,7 +66,7 @@ async def main():
              patch.object(Files, "get_file_by_id", AsyncMock(return_value=record)), \
              patch.object(Files, "get_file_by_id_and_user_id", AsyncMock(return_value=record)), \
              patch.object(config, "UPLOAD_DIR", Path(folder)), \
-             patch.object(tasks, "item_tasks", {metadata["chat_id"]: ["guidance-task"]}), \
+             patch.object(tasks, items, {metadata["chat_id"]: ["guidance-task"]}), \
              patch.object(tasks, "response_streams", {}), \
              patch.object(media, "upload_video", AsyncMock(side_effect=AssertionError("Unexpected upload"))):
             await tasks.save_response_stream(
@@ -81,7 +86,9 @@ async def main():
             assert media.SYNTHETIC_ANALYSIS not in serialized
             assert media.VIDEO_PREVIEW_CONTEXT in serialized
             assert media.VIDEO_GUIDANCE in serialized
-            assert "Original system policy must survive." in payload["instructions"]
+            # Open WebUI sends system text as a developer message, not as instructions.
+            developer = [item for item in payload["input"] if item.get("role") == "developer"]
+            assert "Original system policy must survive." in json.dumps(developer)
             assert encoded in serialized, "Poster was lost or altered"
             assert original in corrected["messages"], "Actual user request was changed"
             assert body == before

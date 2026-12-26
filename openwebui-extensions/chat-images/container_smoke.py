@@ -307,7 +307,11 @@ try:
                 # v0.13.3 emits active tool results to response_streams, NOT the
                 # chat DB. Exercise that real path, with owned local upload URL
                 # resolution, synthetic chat records, and zero provider calls.
-                from open_webui import tasks
+                try:
+                    from open_webui import runs as tasks
+                except ImportError:  # Open WebUI before 0.14
+                    from open_webui import tasks
+                items = 'item_runs' if hasattr(tasks, 'item_runs') else 'item_tasks'
                 stream_req = fixtures.request()
                 stream_req.app = SimpleNamespace(state=SimpleNamespace(redis=None))
                 stream_meta = {**fixtures.META, 'chat_id': 'synthetic-stream-chat'}
@@ -320,7 +324,7 @@ try:
                     *middleware.process_messages_with_output([
                         {'role': 'assistant', 'output': output}])]}
                 stream_tasks = {'synthetic-stream-chat': ['own-task', 'other-task']}
-                with patch.object(tasks, 'item_tasks', stream_tasks), \
+                with patch.object(tasks, items, stream_tasks), \
                      patch.object(tasks, 'response_streams', {}), \
                      patch.object(Chats, 'get_chat_by_id_and_user_id', AsyncMock(return_value=stream_chat)), \
                      patch.object(extension, 'owned_context', AsyncMock(return_value=({}, []))), \
