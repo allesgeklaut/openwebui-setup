@@ -128,7 +128,8 @@ API backbone (default-enabled; subject to upstream quotas/availability):
 - `exaapi` — the keyed Exa API (key from `/opt/secrets/exa.key`), the primary
   source.
 - `exa keyless` — Exa's MCP endpoint (`mcp.exa.ai`), the same keyless mode
-  OpenCode v2's WebSearch uses.
+  OpenCode v2's WebSearch uses. Both Exa engines have weight 0.5, because they
+  return mostly the same pages and would otherwise count twice.
 - `tinyfish keyless` / `tinyfish news` — TinyFish's MCP endpoint
   (`agent.tinyfish.ai/mcp`), web and news indexes.
 
@@ -144,8 +145,10 @@ shortcut, e.g. `!scout`, or flip `disabled: false` to make them default):
 - `tavily keyless` (`!tvl`) — Tavily's `X-Tavily-Access-Mode: keyless` REST
   mode, with a small shared quota that can return HTTP 429 quickly.
 
-General searches also include Wikipedia and best-effort scrapers: DuckDuckGo,
-Startpage, Brave and Mojeek. CAPTCHA/access-denied suspension is one day; 429
+General searches also include DuckDuckGo. Startpage (`!sp`), Brave (`!br`) and
+Mojeek (`!mjk`) are off since 2026-12-26: they only returned errors, and SearXNG
+waits for its slowest engine, so a hanging Mojeek made every search take 15 s.
+Wikipedia does not load without `general.contact_url`. CAPTCHA/access-denied suspension is one day; 429
 suspension is one minute (in memory, reset on restart). General Bing/Google
 engines are off; other categories have their own defaults. News defaults are
 `exaapi` and `tinyfish news`.
