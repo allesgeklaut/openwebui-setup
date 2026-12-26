@@ -107,7 +107,8 @@ def response(resp: SXNG_Response) -> EngineResults:
 
     for item in data.get("results") or []:
         url = item.get("url")
-        if not url:
+        # Near the quota, TinyFish adds its own sign-up page as a search result.
+        if not url or "landing_source=mcp_keyless" in url:
             continue
         res.add(
             res.types.MainResult(
