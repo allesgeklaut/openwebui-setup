@@ -1,6 +1,6 @@
 services:
   open-webui:
-    image: ghcr.io/open-webui/open-webui:v0.13.5
+    image: ghcr.io/open-webui/open-webui:v0.14.3
     container_name: open-webui
     restart: unless-stopped
     ports:
@@ -37,11 +37,11 @@ services:
       - ENABLE_IMAGE_GENERATION=${ENABLE_IMAGE_GENERATION}
       - IMAGE_GENERATION_ENGINE=${IMAGE_GENERATION_ENGINE}
       - COMFYUI_BASE_URL=${COMFYUI_BASE_URL}
-      # Voice chat TTS/STT and RAG embeddings: Mistral Voxtral TTS, Voxtral
-      # transcription, and Mistral Embed — all routed through litellm, the
-      # same gateway as chat. The *_API_KEY env vars are deliberately unset:
-      # Open WebUI falls back to OPENAI_API_KEY (the litellm master key,
-      # injected by the entrypoint wrapper below) for all three.
+      # Voice chat TTS/STT: Mistral Voxtral TTS and Voxtral transcription,
+      # routed through litellm, the same gateway as chat. The *_API_KEY env
+      # vars are deliberately unset: Open WebUI falls back to OPENAI_API_KEY
+      # (the litellm master key, injected by the entrypoint wrapper below).
+      # Embeddings use Open WebUI's built-in engine on the CPU.
       # NOTE: these are ConfigVars — on an existing install the webui.db
       # values win over env on restart. The DB rows were updated in place
       # alongside this change (see README "Audio & RAG embeddings").
@@ -57,9 +57,8 @@ services:
       - AUDIO_STT_ENGINE=openai
       - AUDIO_STT_OPENAI_API_BASE_URL=${OPENAI_API_BASE_URL}
       - AUDIO_STT_MODEL=voxtral-stt
-      - RAG_EMBEDDING_ENGINE=openai
-      - RAG_EMBEDDING_MODEL=mistral-embed
-      - RAG_OPENAI_API_BASE_URL=${OPENAI_API_BASE_URL}
+      - RAG_EMBEDDING_ENGINE=
+      - RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
       # Shared entrypoint wrapper: reads the LiteLLM key file and exports it
       # as OPENAI_API_KEY (open-webui has no _FILE support). Mounted below.
       - APP_KEY_FILE=/run/secrets/litellm.key

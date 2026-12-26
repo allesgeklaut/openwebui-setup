@@ -329,6 +329,8 @@ engines:
     search_type: auto
     content_mode: highlights
     content_max_characters: 500
+    # Same index as `exa keyless`: half weight each, so Exa votes once.
+    weight: 0.5
     inactive: false
     categories: [general, news]
 
@@ -356,7 +358,8 @@ engines:
     shortcut: exak
     categories: [general]
     results_per_page: 10
-    timeout: 15.0
+    weight: 0.5  # see exaapi
+    timeout: 8.0
 
   # tavily keyless: REST API with X-Tavily-Access-Mode: keyless. Its keyless
   # mode is a small shared courtesy cap — light testing exhausted it within
@@ -379,14 +382,14 @@ engines:
     shortcut: tfk
     categories: [general]
     tinyfish_categ: web
-    timeout: 15.0
+    timeout: 8.0
 
   - name: tinyfish news
     engine: tinyfish_keyless
     shortcut: tfn
     categories: [news]
     tinyfish_categ: news
-    timeout: 15.0
+    timeout: 8.0
 
   # web scout: the stack's own local-agent-backed search (research-search
   # service, POST /search). Consolidates every backend into SearXNG: each
@@ -2058,6 +2061,8 @@ engines:
     # bursts; SearXNG's captcha suspension (1 day, in-memory) keeps it out
     # of the way until then.
     inactive: false
+    # Off since 2026-12-26: every response fails to parse. Still usable as !sp.
+    disabled: true
 
   - name: startpage news
     engine: startpage
@@ -2451,7 +2456,9 @@ engines:
     # traffic — captcha-walled again at the moment. SearXNG's captcha
     # suspension keeps it out of the way; it contributes in the windows
     # where it is healthy.
-    disabled: false
+    # Off since 2026-12-26: requests hang until the timeout and SearXNG waits
+    # for the slowest engine, so every search took 15 s. Still usable as !mjk.
+    disabled: true
     shortcut: mjk
     engine: mojeek
     categories: [general, web]
@@ -2720,7 +2727,8 @@ engines:
     # brave bans are shorter-lived than DDG's; contributes between bursts.
     # NOT inactive: brave.images/videos need network: brave; selected via
     # engines param it 429s loudly.
-    disabled: false  # was: true, 429 rate-limit-banned 2026-11-01
+    # Off since 2026-12-26: 429 on nearly every request. Still usable as !br.
+    disabled: true
     # brave_spellcheck: true
 
   - name: brave.images

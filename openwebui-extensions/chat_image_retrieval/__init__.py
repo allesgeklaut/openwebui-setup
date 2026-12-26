@@ -540,7 +540,10 @@ async def current_response_images(user, metadata, request):
     app_state = getattr(getattr(request, "app", None), "state", None)
     if app_state is None:
         return results
-    from open_webui.tasks import get_response_streams_by_chat_id
+    try:
+        from open_webui.runs import get_response_streams_by_chat_id
+    except ModuleNotFoundError:  # Open WebUI before 0.14
+        from open_webui.tasks import get_response_streams_by_chat_id
 
     streams = await get_response_streams_by_chat_id(
         getattr(app_state, "redis", None), metadata["chat_id"])

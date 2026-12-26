@@ -1,3 +1,5 @@
+import asyncio
+import inspect
 import json
 from pathlib import Path
 import unittest
@@ -38,7 +40,7 @@ class ImageSearchTests(unittest.TestCase):
     def search(self, results, **kwargs):
         response = Response({"results": results})
         with patch.object(extension.requests, "get", return_value=response) as get:
-            output = self.tool.image_search("test", **kwargs)
+            output = asyncio.run(self.tool.image_search("test", **kwargs))
         self.assertTrue(response.closed)
         return output, get.call_args
 
@@ -48,9 +50,12 @@ class ImageSearchTests(unittest.TestCase):
         exec(compile(code, "tool.py", "exec"), namespace)
         self.assertIs(namespace["Tools"], extension.Tools)
 
+    def test_tool_method_is_async_as_open_webui_0_14_requires(self):
+        self.assertTrue(inspect.iscoroutinefunction(self.tool.image_search))
+
     def test_empty_query_does_not_send_http(self):
         with patch.object(extension.requests, "get") as get:
-            self.assertIn("provide a search query", self.tool.image_search(" \n"))
+            self.assertIn("provide a search query", asyncio.run(self.tool.image_search(" \n")))
         get.assert_not_called()
 
     def test_request_defaults_and_parameter_encoding(self):
@@ -66,7 +71,7 @@ class ImageSearchTests(unittest.TestCase):
     def test_query_is_not_interpolated_into_url(self):
         query = 'cats & "dogs"? # fragment'
         with patch.object(extension.requests, "get", return_value=Response({"results": []})) as get:
-            self.tool.image_search(query)
+            asyncio.run(self.tool.image_search(query))
         self.assertEqual(get.call_args.kwargs["params"]["q"], query)
         self.assertNotIn(query, get.call_args.args[0])
 
@@ -126,28 +131,28 @@ class ImageSearchTests(unittest.TestCase):
     def test_non_json_and_invalid_response_shapes(self):
         for raw in [b"<html>bad</html>", b"\xff", b"[]", b"null", b"{}", b'{"results":{}}']:
             with self.subTest(raw=raw), patch.object(extension.requests, "get", return_value=Response(raw=raw)):
-                self.assertEqual(self.tool.image_search("test"), extension._FORMAT_ERROR)
+                self.assertEqual(asyncio.run(self.tool.image_search("test")), extension._FORMAT_ERROR)
 
     def test_http_failure_redirect_and_network_errors_are_sanitized(self):
         for status in [301, 403, 429, 500]:
             with patch.object(extension.requests, "get", return_value=Response(status=status)):
-                self.assertEqual(self.tool.image_search("test"), extension._FETCH_ERROR)
+                self.assertEqual(asyncio.run(self.tool.image_search("test")), extension._FETCH_ERROR)
         for error in [requests.Timeout("secret details"), requests.ConnectionError("private URL")]:
             with patch.object(extension.requests, "get", side_effect=error):
-                self.assertEqual(self.tool.image_search("test"), extension._FETCH_ERROR)
+                self.assertEqual(asyncio.run(self.tool.image_search("test")), extension._FETCH_ERROR)
 
     def test_stream_failure_is_sanitized(self):
         response = Response({"results": []})
         with patch.object(response, "iter_content", side_effect=requests.ConnectionError("private")), \
                 patch.object(extension.requests, "get", return_value=response):
-            self.assertEqual(self.tool.image_search("test"), extension._FETCH_ERROR)
+            self.assertEqual(asyncio.run(self.tool.image_search("test")), extension._FETCH_ERROR)
         self.assertTrue(response.closed)
 
     def test_response_size_is_bounded(self):
         response = Response(raw=b"x" * 128)
         with patch.object(extension, "_MAX_RESPONSE_BYTES", 64), \
                 patch.object(extension.requests, "get", return_value=response):
-            self.assertEqual(self.tool.image_search("test"), extension._FORMAT_ERROR)
+            self.assertEqual(asyncio.run(self.tool.image_search("test")), extension._FORMAT_ERROR)
         self.assertTrue(response.closed)
 
     def test_empty_results(self):

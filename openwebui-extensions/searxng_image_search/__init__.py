@@ -1,5 +1,6 @@
 """Repo-managed Open WebUI image search; only the configured SearXNG is fetched."""
 
+import asyncio
 import json
 import re
 from urllib.parse import quote, urlsplit
@@ -65,7 +66,7 @@ class Tools:
     def __init__(self):
         self.valves = self.Valves()
 
-    def image_search(
+    async def image_search(
         self, query: str, count: int = 0, safesearch: int = -1, time_range: str = ""
     ) -> str:
         """Search SearXNG for images and return inline Markdown with source links.
@@ -79,6 +80,10 @@ class Tools:
         :param time_range: Optional time filter: "", "day", "week", "month", or "year".
         :return: Inline image Markdown and source attributions, or a sanitized error.
         """
+        # Open WebUI 0.14 rejects sync tool methods; keep the blocking request off its event loop.
+        return await asyncio.to_thread(self._image_search, query, count, safesearch, time_range)
+
+    def _image_search(self, query: str, count: int, safesearch: int, time_range: str) -> str:
         query = (query or "").strip()
         if not query:
             return "⚠️ Please provide a search query."
