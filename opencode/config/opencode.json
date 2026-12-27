@@ -7,14 +7,14 @@
   },
   "policies": [
     { "action": "provider.use", "resource": "*", "effect": "deny" },
-    { "action": "provider.use", "resource": "opencode-go", "effect": "allow" }
+    { "action": "provider.use", "resource": "openai", "effect": "allow" }
   ],
   "plugins": [
     {
       "package": "/opt/opencode/session-model-plugin",
       "options": {
         "agents": ["build", "plan"],
-        "models": ["opencode-go/*"]
+        "models": ["openai/*"]
       }
     }
   ],

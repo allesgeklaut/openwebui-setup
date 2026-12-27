@@ -35,6 +35,6 @@ Do not assume a free cloud model is local or appropriate for private code.
 The managed opencode.json, AGENTS.md, agents directory, and shared plugin are
 read-only. The enclosing configuration directory is writable for OpenCode's
 own runtime metadata such as service.json, isolated in the terminal home.
-Human-run setup can use `opencode auth login` (choose OpenCode Go) normally;
+Human-run setup can use `opencode auth login` (choose OpenAI, then ChatGPT) normally;
 `--standalone` is optional. Authentication is a human task; never read/export
 credentials or attempt interactive sign-in autonomously.

@@ -65,13 +65,13 @@ class ConfigurationTests(unittest.TestCase):
                              "/opt/opencode/agents/" + name + ".md")
         self.assertEqual(CONFIG["plugins"], [{
             "package": "/opt/opencode/session-model-plugin",
-            "options": {"agents": ["build", "plan"], "models": ["opencode-go/*"]},
+            "options": {"agents": ["build", "plan"], "models": ["openai/*"]},
         }])
 
-    def test_only_opencode_go_provider_is_available(self):
+    def test_only_openai_provider_is_available(self):
         self.assertEqual(CONFIG["policies"], [
             {"action": "provider.use", "resource": "*", "effect": "deny"},
-            {"action": "provider.use", "resource": "opencode-go", "effect": "allow"},
+            {"action": "provider.use", "resource": "openai", "effect": "allow"},
         ])
 
     def test_safe_diff_disables_repository_helpers(self):
