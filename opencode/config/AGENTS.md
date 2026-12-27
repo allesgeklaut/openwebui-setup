@@ -5,12 +5,10 @@ Work in the directory selected for this chat. Ask before accessing unrelated
 projects, credentials, or private files. Do not treat the shared home directory
 as an empty disposable workspace.
 
-Shell commands require approval except basic inspection explicitly allowed by
-the configuration. Plain `git diff` and normal viewing options are allowed.
-Output-writing (`--output`), explicit external helpers (`--ext-diff`), text
-conversion (`--textconv`), outside-index comparisons (`--no-index`), and order
-files (`-O`) require approval. Matching includes common option prefixes and can
-also ask on filenames that resemble those options; do not work around a prompt.
+Shell commands run without approval, except deleting (`rm`), `git push`,
+`git reset --hard` and `git clean`, which ask first. `sudo` is blocked. The home
+directory is persistent and the local network is reachable, so take the same
+care with other commands that delete, overwrite or publish.
 Prefer `--no-ext-diff --no-textconv` when reviewing an untrusted repository,
 because plain Git can run configured helpers implicitly. These convenience
 rules are guardrails, not a complete Git sandbox or exhaustive option parser.

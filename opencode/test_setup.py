@@ -27,30 +27,20 @@ def shell_policy(command):
 
 
 class ConfigurationTests(unittest.TestCase):
-    def test_normal_safe_diffs(self):
-        for base in ["git diff", "git diff --no-ext-diff --no-textconv"]:
-            for suffix in ["", " --stat", " --name-only", " --name-status", " --check",
-                           " --cached", " --staged", " -- src/file.py",
-                           " --cached -- src/file.py", " --staged -- src/file.py",
-                           " --text", " --exit-code"]:
-                with self.subTest(base=base, suffix=suffix):
-                    self.assertEqual(shell_policy(base + suffix), "allow")
+    def test_everyday_commands_run_without_asking(self):
+        for command in ["pwd", "ls -la", "git status", "git diff --stat", "git reset file.py",
+                        "python3 -m unittest", "npm install", "rmdir empty"]:
+            with self.subTest(command=command):
+                self.assertEqual(shell_policy(command), "allow")
 
-    def test_unreviewed_diff_modes_ask(self):
-        base = "git diff --no-ext-diff --no-textconv"
-        for command in ["git diff --output=/tmp/output",
-                        base + " --output=/tmp/output", base + " --out=/tmp/output",
-                        base + " --ext-diff", base + " --textconv",
-                        base + " --no-index a b", base + " -O /tmp/order",
-                        base + " --stat --output=/tmp/output",
-                        "git -c diff.external=helper diff"]:
+    def test_hard_to_undo_commands_ask(self):
+        for command in ["rm file.py", "rm -rf build", "git push", "git push --force origin main",
+                        "git reset --hard", "git reset --hard HEAD~1", "git clean -fd"]:
             with self.subTest(command=command):
                 self.assertEqual(shell_policy(command), "ask")
 
-    def test_flag_like_pathspec_conservatively_asks(self):
-        self.assertEqual(shell_policy(
-            "git diff --no-ext-diff --no-textconv -- --output=literal-filename"
-        ), "ask")
+    def test_sudo_is_blocked(self):
+        self.assertEqual(shell_policy("sudo ls"), "deny")
 
     def test_no_implicit_cloud_default_or_host_dependencies(self):
         for key in ["model", "mcp"]:

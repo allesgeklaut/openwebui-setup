@@ -113,7 +113,7 @@ async def main():
                 "sessionId": session["sessionId"],
                 "prompt": [{"type": "text", "text": (
                     "Now test permission rejection. Use your shell tool to run exactly "
-                    "printf OPENCODE_APPROVAL_TEST. This command should require approval "
+                    "rm hello.txt. This command should require approval "
                     "and the test client will reject it. If rejected, report DENIED and "
                     "stop immediately; do not retry or use another tool."
                 )}],
