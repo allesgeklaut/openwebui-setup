@@ -5,12 +5,10 @@ Work in the directory selected for this chat. Ask before accessing unrelated
 projects, credentials, or private files. Do not treat the shared home directory
 as an empty disposable workspace.
 
-Shell commands require approval except basic inspection explicitly allowed by
-the configuration. Plain `git diff` and normal viewing options are allowed.
-Output-writing (`--output`), explicit external helpers (`--ext-diff`), text
-conversion (`--textconv`), outside-index comparisons (`--no-index`), and order
-files (`-O`) require approval. Matching includes common option prefixes and can
-also ask on filenames that resemble those options; do not work around a prompt.
+Shell commands run without approval, except deleting (`rm`), `git push`,
+`git reset --hard` and `git clean`, which ask first. `sudo` is blocked. The home
+directory is persistent and the local network is reachable, so take the same
+care with other commands that delete, overwrite or publish.
 Prefer `--no-ext-diff --no-textconv` when reviewing an untrusted repository,
 because plain Git can run configured helpers implicitly. These convenience
 rules are guardrails, not a complete Git sandbox or exhaustive option parser.
@@ -30,11 +28,13 @@ verified. Keep answers concise.
 
 Select the model deliberately in the client. This configuration does not set a
 default model; OpenCode/client defaults can still apply until one is selected.
+`llama-cpp/*` models run locally through LiteLLM; `openai/*` is a cloud service.
 Do not assume a free cloud model is local or appropriate for private code.
+Never read or print the LiteLLM key in `/run/secrets`.
 
 The managed opencode.json, AGENTS.md, agents directory, and shared plugin are
 read-only. The enclosing configuration directory is writable for OpenCode's
 own runtime metadata such as service.json, isolated in the terminal home.
-Human-run setup can use `opencode auth login` (choose OpenCode Go) normally;
+Only `openai/*` needs a sign-in: a human can use `opencode auth login` (choose OpenAI, then ChatGPT);
 `--standalone` is optional. Authentication is a human task; never read/export
 credentials or attempt interactive sign-in autonomously.

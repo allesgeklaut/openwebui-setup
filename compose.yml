@@ -37,26 +37,21 @@ services:
       - ENABLE_IMAGE_GENERATION=${ENABLE_IMAGE_GENERATION}
       - IMAGE_GENERATION_ENGINE=${IMAGE_GENERATION_ENGINE}
       - COMFYUI_BASE_URL=${COMFYUI_BASE_URL}
-      # Voice chat TTS/STT: Mistral Voxtral TTS and Voxtral transcription,
-      # routed through litellm, the same gateway as chat. The *_API_KEY env
-      # vars are deliberately unset: Open WebUI falls back to OPENAI_API_KEY
-      # (the litellm master key, injected by the entrypoint wrapper below).
-      # Embeddings use Open WebUI's built-in engine on the CPU.
+      # Voice chat runs locally on the CPU: speech from the phonon service
+      # below, transcription from Open WebUI's built-in Whisper (empty engine).
+      # Embeddings use Open WebUI's built-in engine on the CPU too.
       # NOTE: these are ConfigVars — on an existing install the webui.db
       # values win over env on restart. The DB rows were updated in place
       # alongside this change (see README "Audio & RAG embeddings").
       - AUDIO_TTS_ENGINE=openai
-      - AUDIO_TTS_OPENAI_API_BASE_URL=${OPENAI_API_BASE_URL}
-      - AUDIO_TTS_MODEL=voxtral-tts
-      # Voice for voxtral-tts: "auto" routes by language (German -> Jo,
-      # anything else -> Jane) via the VoxtralVoiceAlias callback in the
-      # litellm stack. Readable names also work there: jo, de, jane, en,
-      # paul/oliver/marie + moods (jane-sarcasm, paul-cheerful, ...), or
-      # any Mistral Studio voice UUID / OpenAI alias.
-      - AUDIO_TTS_VOICE=auto
-      - AUDIO_STT_ENGINE=openai
-      - AUDIO_STT_OPENAI_API_BASE_URL=${OPENAI_API_BASE_URL}
-      - AUDIO_STT_MODEL=voxtral-stt
+      - AUDIO_TTS_OPENAI_API_BASE_URL=http://phonon:8880/v1
+      # Phonon has no auth. Set explicitly: when empty, Open WebUI would send
+      # OPENAI_API_KEY (the litellm master key).
+      - AUDIO_TTS_OPENAI_API_KEY=not-needed
+      - AUDIO_TTS_MODEL=phonon-31m-en
+      - AUDIO_TTS_VOICE=Maeve
+      - AUDIO_STT_ENGINE=
+      - WHISPER_MODEL=small
       - RAG_EMBEDDING_ENGINE=
       - RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
       # Shared entrypoint wrapper: reads the LiteLLM key file and exports it
@@ -90,9 +85,39 @@ services:
       - mcpo
       - searxng
       - research-search
+      - phonon
     networks:
       - default
       - scout-net
+
+  # Local text-to-speech on the CPU: Gradium Phonon 31M (Apache-2.0, English
+  # only) behind its own OpenAI-compatible server. Weights and voices download
+  # on first start into the volume. Internal only, no auth, no port.
+  phonon:
+    image: ghcr.io/gradium-ai/ptts-openai-server:0.10.2
+    container_name: phonon
+    restart: unless-stopped
+    environment:
+      - PTTS_LANG=en
+      - PTTS_QUANT=q8
+      # British female voices: Maeve, Freya, Pippa, Elodie-Rose, Imogen,
+      # Lottie, Bryony, Tilly.
+      - PTTS_VOICE=Maeve
+      # "auto" is what Voxtral used and may still be saved per user; the OpenAI
+      # names (alloy, ...) are what clients offer by default.
+      - PTTS_VOICE_ALIAS=auto=Maeve
+      - PTTS_OPENAI_VOICES=default
+      - PTTS_IGNORE_SPEED=true
+      # Open WebUI requests a reply sentence by sentence; the default of 1
+      # answers overlapping requests with 429.
+      - PTTS_MAX_CONCURRENT_REQUESTS=4
+    volumes:
+      - phonon-cache:/home/phonon/.cache/huggingface
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
 
   # Allowlisting HTTP egress proxy: the single choke point for the sandboxed
   # agent containers (deep-research, research-search). Those live on
@@ -269,6 +294,9 @@ services:
       - /opt/secrets/webui.env
     environment:
       - OPEN_TERMINAL_OPENCODE_COMMAND=/home/user/.local/bin/opencode
+    # Lets OpenCode's config reach the gateway without a hard-coded LAN IP.
+    extra_hosts:
+      - "litellm:${LAN_IP}"
     volumes:
       - /opt/stacks/webui/terminal:/home/user
       # Runtime metadata stays writable in the terminal home; managed files do not.
@@ -278,6 +306,10 @@ services:
       # Only selected files are discovered via config/agents symlinks.
       - /opt/stacks/.opencode/agents:/opt/opencode/agents:ro
       - /opt/stacks/.opencode/session-model-plugin:/opt/opencode/session-model-plugin:ro
+      # LiteLLM key for the local models. A file because OpenCode's background
+      # service does not pass environment variables on. Anything running in the
+      # terminal can read it.
+      - /opt/secrets/litellm.key:/run/secrets/litellm.key:ro
 
   tika:
     image: apache/tika:latest
@@ -468,3 +500,4 @@ volumes:
   searxng-valkey-data:
   searxng-cache:
   deep-research-reports:
+  phonon-cache:

@@ -12,9 +12,10 @@ A self-hosted AI chat interface with extended capabilities, powered by [Open Web
 | **searxng** | Privacy-respecting search engine | 8081 |
 | **research-search** | Local web-scout agent search/fetch backend (OpenCode SDK runner) | internal |
 | **tika** | Document extraction & preprocessing | internal |
+| **phonon** | Text-to-speech on the CPU (Gradium Phonon 31M) | internal |
 | **audiobookshelf-mcp** | Audiobookshelf podcast connector (authenticated MCP for Open WebUI) | internal |
 
-Voice chat routes through LiteLLM to Mistral; RAG embeddings run locally. Web search uses
+Voice chat (speech and transcription) and RAG embeddings run locally on the CPU. Web search uses
 SearXNG; page loading uses Open WebUI's default HTTP loader. RunPod is an optional
 Compose profile, not part of the default deployment.
 
@@ -204,16 +205,31 @@ web-scout runner (keyless websearch/webfetch through the local bolt slot —
 Nemotron 3.5 Bolt via litellm) — unbilled, no third-party agent conversations.
 Its bearer token lives in `/opt/secrets/research-search.token`.
 
+## OpenCode in Open Terminal
+
+`opencode/config/opencode.json` offers two providers and hides all others:
+
+- **`llama-cpp/*`:** the local models, through LiteLLM. The container resolves
+  `litellm` to `LAN_IP` and reads the key from `/run/secrets/litellm.key`, so
+  anything running in the terminal can read that key. The model list is a copy
+  of the one in `../opencode.json`; keep both in step.
+- **`openai/*`:** needs a ChatGPT sign-in (`opencode auth login`). The `tier-*`
+  subagents use these models.
+
+Test it with the command at the top of `opencode/smoke_test.py`. After a config
+change, `docker restart open-terminal`.
+
 ## Audio & RAG embeddings
 
-Voice chat uses the same LiteLLM gateway/key as chat; embeddings run inside the
-Open WebUI container on the CPU:
+Everything runs on the CPU, without LiteLLM:
 
-- **TTS:** `voxtral-tts`. Voice `auto` uses Jo for German, Jane for English,
-  with ambiguous chunks defaulting to Jo. Aliases (`jo`/`de`, `jane`/`en`,
-  mood variants) are resolved by LiteLLM's `VoxtralVoiceAlias` callback;
-  Mistral Studio display names are not voice IDs.
-- **STT:** `voxtral-stt`.
+- **TTS:** the `phonon` service (Gradium Phonon 31M, English only). Voice
+  `Maeve`; the other British female voices are Freya, Pippa, Elodie-Rose,
+  Imogen, Lottie, Bryony and Tilly. German text is read with an English voice.
+  Type the name into the voice field: Open WebUI cannot read Phonon's voice
+  list and offers OpenAI's names instead, which all map to Maeve.
+- **STT:** Open WebUI's built-in Whisper, model `small` (German and English).
+  `base` is faster, `large-v3-turbo` was slower than real time on this CPU.
 - **Embeddings:** `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`,
   384 dimensions, German and English. Downloaded once into `data/cache/embedding`.
 
@@ -222,13 +238,20 @@ Use the administration UI to change them:
 
 | Key | Value |
 |---|---|
-| `audio.tts.openai.api_base_url` / `audio.stt.openai.api_base_url` | `http://<LAN_IP>:4000/v1` |
-| `audio.tts.model` / `audio.stt.model` | `voxtral-tts` / `voxtral-stt` |
-| `audio.stt.engine` | `openai` |
+| `audio.tts.engine` | `openai` |
+| `audio.tts.openai.api_base_url` | `http://phonon:8880/v1` |
+| `audio.tts.openai.api_key` | `not-needed` |
+| `audio.tts.model` | `phonon-31m-en` |
+| `audio.stt.engine` | empty (built-in Whisper) |
+| `audio.stt.whisper_model` | `small` |
+| `system_model.default` / `system_model.external` | empty (titles, tags use the chat's own model) |
 | `rag.embedding_engine` | empty (built-in) |
-| `audio.tts.voice` | `auto` (readable names/UUIDs also work — see above) |
+| `audio.tts.voice` | `Maeve` |
 | `rag.embedding_model` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |
-| `*.api_key` | the litellm master key |
+
+For Voxtral (parked, see `../litellm/README.md`): both `api_base_url` keys
+`http://<LAN_IP>:4000/v1`, both `api_key` the litellm master key, both engines
+`openai`, models `voxtral-tts` / `voxtral-stt`, voice `auto`.
 
 After changing embedding models/dimensions, reindex existing documents and
 knowledge bases through Open WebUI before using their stored embeddings.
