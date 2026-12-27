@@ -205,6 +205,20 @@ web-scout runner (keyless websearch/webfetch through the local bolt slot —
 Nemotron 3.5 Bolt via litellm) — unbilled, no third-party agent conversations.
 Its bearer token lives in `/opt/secrets/research-search.token`.
 
+## OpenCode in Open Terminal
+
+`opencode/config/opencode.json` offers two providers and hides all others:
+
+- **`llama-cpp/*`:** the local models, through LiteLLM. The container resolves
+  `litellm` to `LAN_IP` and reads the key from `/run/secrets/litellm.key`, so
+  anything running in the terminal can read that key. The model list is a copy
+  of the one in `../opencode.json`; keep both in step.
+- **`openai/*`:** needs a ChatGPT sign-in (`opencode auth login`). The `tier-*`
+  subagents use these models.
+
+Test it with the command at the top of `opencode/smoke_test.py`. After a config
+change, `docker restart open-terminal`.
+
 ## Audio & RAG embeddings
 
 Everything runs on the CPU, without LiteLLM:
@@ -230,7 +244,7 @@ Use the administration UI to change them:
 | `audio.tts.model` | `phonon-31m-en` |
 | `audio.stt.engine` | empty (built-in Whisper) |
 | `audio.stt.whisper_model` | `small` |
-| `system_model.default` / `system_model.external` | `chatgpt-gpt-6-luna` (titles, tags) |
+| `system_model.default` / `system_model.external` | empty (titles, tags use the chat's own model) |
 | `rag.embedding_engine` | empty (built-in) |
 | `audio.tts.voice` | `Maeve` |
 | `rag.embedding_model` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |

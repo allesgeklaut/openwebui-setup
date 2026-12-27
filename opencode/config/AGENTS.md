@@ -30,11 +30,13 @@ verified. Keep answers concise.
 
 Select the model deliberately in the client. This configuration does not set a
 default model; OpenCode/client defaults can still apply until one is selected.
+`llama-cpp/*` models run locally through LiteLLM; `openai/*` is a cloud service.
 Do not assume a free cloud model is local or appropriate for private code.
+Never read or print the LiteLLM key in `/run/secrets`.
 
 The managed opencode.json, AGENTS.md, agents directory, and shared plugin are
 read-only. The enclosing configuration directory is writable for OpenCode's
 own runtime metadata such as service.json, isolated in the terminal home.
-Human-run setup can use `opencode auth login` (choose OpenAI, then ChatGPT) normally;
+Only `openai/*` needs a sign-in: a human can use `opencode auth login` (choose OpenAI, then ChatGPT);
 `--standalone` is optional. Authentication is a human task; never read/export
 credentials or attempt interactive sign-in autonomously.

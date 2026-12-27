@@ -3,6 +3,7 @@
 import fnmatch
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -54,7 +55,8 @@ class ConfigurationTests(unittest.TestCase):
     def test_no_implicit_cloud_default_or_host_dependencies(self):
         for key in ["model", "mcp"]:
             self.assertNotIn(key, CONFIG)
-        self.assertNotIn("{file:", json.dumps(CONFIG))
+        self.assertEqual(re.findall(r"\{file:[^}]*\}", json.dumps(CONFIG)),
+                         ["{file:/run/secrets/litellm.key}"])
 
     def test_only_selected_agents_and_model_plugin_are_shared(self):
         names = {"tier-1", "tier-2", "tier-3", "tier-4"}
@@ -65,13 +67,14 @@ class ConfigurationTests(unittest.TestCase):
                              "/opt/opencode/agents/" + name + ".md")
         self.assertEqual(CONFIG["plugins"], [{
             "package": "/opt/opencode/session-model-plugin",
-            "options": {"agents": ["build", "plan"], "models": ["openai/*"]},
+            "options": {"agents": ["build", "plan"], "models": ["openai/*", "llama-cpp/*"]},
         }])
 
-    def test_only_openai_provider_is_available(self):
+    def test_only_openai_and_local_providers_are_available(self):
         self.assertEqual(CONFIG["policies"], [
             {"action": "provider.use", "resource": "*", "effect": "deny"},
             {"action": "provider.use", "resource": "openai", "effect": "allow"},
+            {"action": "provider.use", "resource": "llama-cpp", "effect": "allow"},
         ])
 
     def test_safe_diff_disables_repository_helpers(self):
