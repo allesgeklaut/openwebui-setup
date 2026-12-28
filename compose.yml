@@ -317,6 +317,10 @@ services:
     container_name: open-webui-tika
     restart: unless-stopped
     command: ["-c", "/tika-config/tika-config.json"]
+    # OCR can outlive the request that started it; bound what it can take.
+    # The JVMs size their heaps from the memory limit.
+    mem_limit: 6g
+    cpus: 4
     volumes:
       - ./tika:/tika-config:ro
     # internal only, no port exposed

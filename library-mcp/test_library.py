@@ -1,8 +1,11 @@
 import asyncio
 import base64
 import json
+import os
+import time
 from datetime import date
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import httpx
@@ -105,6 +108,7 @@ async def test_nextcloud(cfg, monkeypatch):
     for query in ("", "A&B"):
         listing = await sources.files(nc, "In", query, 10)
         assert [x["path"] for x in listing["entries"]] == ["In/A&B.pdf"]
+        assert listing["truncated"] is False
     assert b"<d:href>/files/reader/In</d:href>" in fetch.await_args.kwargs["content"]
     assert b"A&amp;B" in fetch.await_args.kwargs["content"]
     assert (await sources.file_text(nc, "In/A&B.pdf", 12000))["text"] == "a"
@@ -113,6 +117,37 @@ async def test_nextcloud(cfg, monkeypatch):
     assert "auth" not in fetch.await_args.kwargs
     assert fetch.await_args_list[2].kwargs["limit"] == 100_000_000
     assert fetch.await_args.kwargs["limit"] == 32_000_000
+
+
+@pytest.mark.parametrize("query", ["", "match"])
+async def test_nextcloud_files_truncation_and_limit(client, cfg, monkeypatch, query):
+    def response(paths):
+        prefix = "/remote.php/dav/files/reader/In/"
+        entries = "".join(f"<response><href>{prefix}{path}</href></response>" for path in paths)
+        return f'<multistatus xmlns="DAV:">{entries}</multistatus>'.encode()
+
+    paths = [""] + [f"match{i}.txt" for i in range(100)]
+    fetch = AsyncMock(side_effect=[response(paths), response(paths + ["match100.txt"])])
+    monkeypatch.setattr(sources, "fetch", fetch)
+    for truncated in (False, True):
+        result = await tool_call(client, cfg, "nextcloud", "nextcloud_files", folder="In", query=query, limit=100)
+        payload = json.loads(result["content"][0]["text"])
+        assert len(payload["entries"]) == 100
+        assert payload["truncated"] is truncated
+        if query:
+            assert b"<d:nresults>101</d:nresults>" in fetch.await_args.kwargs["content"]
+    result = await tool_call(client, cfg, "nextcloud", "nextcloud_files", limit=101)
+    assert result["isError"]
+    assert fetch.await_count == 2
+
+
+async def test_document_timeout_suggests_view(client, cfg, monkeypatch):
+    monkeypatch.setattr(sources, "file_text", AsyncMock(side_effect=httpx.ReadTimeout("internal details")))
+    for path in ("scan.PDF", "plain.txt"):
+        result = await tool_call(client, cfg, "nextcloud", "nextcloud_read", path=path)
+        error = json.loads(result["content"][0]["text"])["error"]
+        assert "timed out" in error and "internal details" not in error
+        assert ("nextcloud_view for selected pages" in error) == (path == "scan.PDF")
 
 
 async def test_text_limit(cfg, monkeypatch):
@@ -194,9 +229,10 @@ async def test_fetch_checks_stream_without_content_length(monkeypatch):
 
 async def test_documents(cfg, monkeypatch):
     doc = {"id": 27, "title": "Bill", "created": "2026-01-02", "content": "private text"}
-    fetch = AsyncMock(side_effect=[json.dumps({"results": [doc]}), json.dumps(doc)])
+    fetch = AsyncMock(side_effect=[json.dumps({"results": [doc], "next": "https://internal/?page=2"}), json.dumps(doc)])
     monkeypatch.setattr(sources, "fetch", fetch)
     result = await sources.documents(cfg["paperless"], "bill", 1)
+    assert result["truncated"] is True
     meta = result["documents"][0]
     assert "content" not in meta
     assert meta["download_url"] == "https://cloud.example/api/documents/27/download/"
@@ -208,11 +244,11 @@ async def test_documents(cfg, monkeypatch):
 
 
 async def test_document_search_filters(client, cfg, monkeypatch):
-    fetch = AsyncMock(return_value=b'{"results":[]}')
+    fetch = AsyncMock(return_value=b'{"results":[],"next":null}')
     monkeypatch.setattr(sources, "fetch", fetch)
     result = await tool_call(client, cfg, "paperless", "paperless_search", correspondent=" Office ",
                              tag="Tax", document_type="Letter", created_from="2025-01-01", created_to="2025-01-01")
-    assert json.loads(result["content"][0]["text"]) == {"documents": []}
+    assert json.loads(result["content"][0]["text"]) == {"documents": [], "truncated": False}
     assert fetch.await_args.kwargs["params"] == {
         "correspondent__name__iexact": "Office", "tags__name__iexact": "Tax",
         "document_type__name__iexact": "Letter", "created__gte": "2025-01-01", "created__lte": "2025-01-01",
@@ -227,12 +263,16 @@ async def test_document_search_filters(client, cfg, monkeypatch):
     fetch.assert_awaited_once()
 
 
-async def test_rss(cfg, monkeypatch):
+@pytest.mark.parametrize("topic,truncated", [("source", False), ("", True)])
+async def test_rss(cfg, monkeypatch, topic, truncated):
     feed = {"items": [{"title": "New", "summary": {"content": "<p>Open source</p>"}},
-                      {"title": "Old", "categories": ["user/-/state/com.google/read"]}]}
+                      {"title": "Old source", "categories": ["user/-/state/com.google/read"]},
+                      {"title": "Other unread"}],
+            "continuation": "more items outside the scan"}
     fetch = AsyncMock(side_effect=[b"Auth=example\n", json.dumps(feed)])
     monkeypatch.setattr(sources, "fetch", fetch)
-    result = await sources.unread(cfg["freshrss"], "", 5)
+    result = await sources.unread(cfg["freshrss"], topic, 1)
+    assert result["truncated"] is truncated
     assert len(result["articles"]) == 1
     assert result["articles"][0]["excerpt"] == "Open source"
     assert fetch.await_args.args[0] == "GET"
@@ -240,11 +280,13 @@ async def test_rss(cfg, monkeypatch):
 
 
 @pytest.mark.parametrize("query,operation", [("", "metadata"), (" red barn ", "smart")])
-async def test_photo_scope(cfg, monkeypatch, query, operation):
+@pytest.mark.parametrize("paging", [{"nextCursor": "cursor"}, {"nextPage": "2"}, {"nextCursor": None, "nextPage": None}])
+async def test_photo_scope(cfg, monkeypatch, query, operation, paging):
     item = {"id": "85151b8d-4ed7-44cd-a59b-d7d438d64aab", "exifInfo": {"latitude": 1, "city": "Linz"}}
-    fetch = AsyncMock(return_value=json.dumps({"assets": {"items": [item]}}))
+    fetch = AsyncMock(return_value=json.dumps({"assets": {"items": [item], **paging}}))
     monkeypatch.setattr(sources, "fetch", fetch)
     result = await sources.photos(cfg["immich"], date(2026, 1, 1), date(2026, 1, 2), "Linz", "Austria", 4, query)
+    assert result["truncated"] == any(paging.values())
     assert result["photos"] == [{"id": item["id"], "url": "https://cloud.example/photos/" + item["id"],
                                  "taken": None, "city": "Linz", "country": None}]
     assert fetch.await_args.args == ("POST", f"http://immich-server:2283/api/search/{operation}")
@@ -353,17 +395,79 @@ async def test_immich_view_via_mcp(client, cfg, monkeypatch):
     assert "asset.view" in block["text"] and "private error" not in block["text"]
 
 
-def test_render_guards(monkeypatch):
-    with pdfium.PdfDocument.new() as pdf, BytesIO() as data:
+def test_render_guards(tmp_path, monkeypatch):
+    path = tmp_path / "input"
+    with pdfium.PdfDocument.new() as pdf:
         pdf.new_page(20_000, 20_000).close()
-        pdf.save(data)
+        pdf.save(path)
         with pytest.raises(sources.Unavailable, match="PDF page dimensions"):
-            sources.render_pages(data, 1, 1, True)
+            sources.render_pages(path, 1, 1, True)
+    path.write_bytes(b"%PDF-1.6")
     with pytest.raises(sources.Unavailable, match="damaged or password-protected"):
-        sources.render_pages(BytesIO(b"%PDF-1.6"), 1, 1, True)
+        sources.render_pages(path, 1, 1, True)
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 500)
+    path.write_bytes(image_bytes("blue", (40, 40), "PNG"))
     with pytest.raises(sources.Unavailable, match="decoding limit"):
-        sources.render_image(BytesIO(image_bytes("blue", (40, 40), "PNG")), 1600)
+        sources.render_image(path, 1600)
+
+
+def test_image_limits_before_decoding(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, "JPEG_PIXELS", 2000)
+    monkeypatch.setattr(sources, "OTHER_IMAGE_PIXELS", 500)
+    path = tmp_path / "input"
+    for format, blocked in [("PNG", (Image.Image, "thumbnail")), ("WEBP", (Image, "open"))]:
+        path.write_bytes(image_bytes("blue", (40, 40), format))
+        with monkeypatch.context() as m:
+            m.setattr(*blocked, lambda *args, **kwargs: pytest.fail("oversize image reached decoder"))
+            with pytest.raises(sources.Unavailable, match="decoding limit"):
+                sources.render_image(path, 1600)
+    for format in ("JPEG", "MPO"):
+        with Image.new("RGB", (40, 40)) as im:
+            options = {"save_all": True, "append_images": [im]} if format == "MPO" else {}
+            im.save(path, format=format, **options)
+        with Image.open(path) as image:
+            assert image.format == format
+        assert sources.render_image(path, 1600)
+        monkeypatch.setattr(sources, "JPEG_PIXELS", 1500)
+        with pytest.raises(sources.Unavailable, match="decoding limit"):
+            sources.render_image(path, 1600)
+        monkeypatch.setattr(sources, "JPEG_PIXELS", 2000)
+
+
+def stopped_render(path, *_):
+    marker, mode = Path(path).read_text().splitlines()
+    Path(marker).write_text(str(os.getpid()))
+    if mode == "crash":
+        os._exit(1)
+    time.sleep(60)
+
+
+@pytest.mark.parametrize("mode,error", [("slow", "Preview rendering timed out"),
+                                        ("crash", "preview renderer stopped unexpectedly")])
+async def test_render_worker_stops_and_frees_gate(client, cfg, monkeypatch, tmp_path, mode, error):
+    marker = tmp_path / "worker.pid"
+    sample = image_bytes("blue", (40, 40), "PNG")
+
+    async def backend(request):
+        body = f"{marker}\n{mode}".encode() if request.url.path.endswith("stop.png") else sample
+        return httpx.Response(200, content=body)
+
+    backend_transport(monkeypatch, backend)
+    result = await tool_call(client, cfg, "nextcloud", "nextcloud_view", path="good.png")
+    assert len(result["content"]) == 2
+    with monkeypatch.context() as m:
+        m.setattr(sources, "render_pages", stopped_render)
+        m.setattr(sources, "RENDER_TIMEOUT", 2)
+        result = await asyncio.wait_for(
+            tool_call(client, cfg, "nextcloud", "nextcloud_view", path="stop.png"), timeout=5,
+        )
+    assert error in json.loads(result["content"][0]["text"])["error"]
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(marker.read_text()), 0)
+    result = await asyncio.wait_for(
+        tool_call(client, cfg, "nextcloud", "nextcloud_view", path="good.png"), timeout=5,
+    )
+    assert len(result["content"]) == 2
 
 
 async def test_heavy_calls_share_gate(client, cfg, monkeypatch):

@@ -28,6 +28,7 @@ import sources
 
 CONFIG = Path("/run/secrets/library.json")
 Limit = Annotated[int, Field(ge=1, le=20)]
+FileLimit = Annotated[int, Field(ge=1, le=100)]
 Offset = Annotated[int, Field(ge=0, le=sources.EXTRACTED_LIMIT)]
 Query = Annotated[str, Field(max_length=180)]
 FilePath = Annotated[str, Field(max_length=1500)]
@@ -38,13 +39,12 @@ PhotoIds = Annotated[list[UUID], Field(min_length=1, max_length=6)]
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True)
 
 
-async def call(fn, *args, gate=None):
+async def call(fn, *args, gate=None, timeout_error="Source read timed out. Try a smaller file or fewer previews."):
     try:
         if gate is not None:
             with fail_after(180):
                 async with gate:
                     result = await fn(*args)
-                    # A render already running in a thread retains the gate until it finishes.
                     await checkpoint_if_cancelled()
                     return result
         with fail_after(45):
@@ -52,7 +52,7 @@ async def call(fn, *args, gate=None):
     except sources.Unavailable as exc:
         return {"error": str(exc)}
     except (TimeoutError, TimeoutException):
-        return {"error": "Source read timed out. Try a smaller file or fewer previews."}
+        return {"error": timeout_error}
     except Exception as exc:
         logging.warning("Source failure: %s (%s)", fn.__name__, type(exc).__name__)
         return {"error": "Could not read the source. Check its address, credentials and availability."}
@@ -97,14 +97,20 @@ def build(config):
         )
 
     @servers["nextcloud"].tool(annotations=READ)
-    async def nextcloud_files(folder: FilePath = "", query: Query = "", limit: Limit = 15) -> dict:
-        """List a folder or search recursively for a filename substring. Use paths relative to Files."""
+    async def nextcloud_files(folder: FilePath = "", query: Query = "", limit: FileLimit = 15) -> dict:
+        """List a folder or search recursively for a filename substring. Use paths relative to Files.
+        If truncated is true, more entries matched than were returned."""
         return await call(sources.files, config["nextcloud"], folder, query, limit)
 
     @servers["nextcloud"].tool(annotations=READ)
     async def nextcloud_read(path: FilePath, offset: Offset = 0) -> dict:
         """Extract text from TXT, MD, CSV or JSON (10 MB), PDF or office files (100 MB).
-        Continue with next_offset (12,000 characters per chunk). Use nextcloud_view for images or PDF layout."""
+        Continue with next_offset (12,000 characters per chunk). Scanned documents need OCR
+        (about 3–6 seconds per dense page); Tika returns text only when finished, so scans of
+        roughly 30 pages can time out. Use nextcloud_view for images or selected PDF pages."""
+        if Path(path).suffix.lower() in sources.DOCUMENT_TYPES:
+            return await call(sources.file_text, config["nextcloud"], path, offset, gate=heavy,
+                              timeout_error="Document read timed out. For PDFs, use nextcloud_view for selected pages.")
         return await call(sources.file_text, config["nextcloud"], path, offset, gate=heavy)
 
     @servers["nextcloud"].tool(annotations=READ, structured_output=False)
@@ -119,7 +125,7 @@ def build(config):
                                created_from: date | None = None, created_to: date | None = None) -> dict:
         """Find Paperless documents by indexed title/OCR query, exact case-insensitive names, or inclusive
         creation dates (YYYY-MM-DD). Filters combine with the query; supply at least one criterion.
-        Returns IDs and browser links for viewing and downloading."""
+        Returns IDs and browser links for viewing and downloading. If truncated is true, more documents matched."""
         return await call(sources.documents, config["paperless"], query, limit,
                           correspondent, tag, document_type, created_from, created_to)
 
@@ -137,7 +143,8 @@ def build(config):
 
     @servers["freshrss"].tool(annotations=READ)
     async def freshrss_unread(topic: Query = "", limit: Limit = 10) -> dict:
-        """Find a phrase in the 50 newest unread stories. Reading does not change read status."""
+        """Find a phrase in the 50 newest unread stories. Reading does not change read status.
+        If truncated is true, more stories matched among those scanned."""
         return await call(sources.unread, config["freshrss"], topic, limit)
 
     @servers["youtube"].tool(annotations=READ)
@@ -150,7 +157,7 @@ def build(config):
                             country: Query = "", limit: Limit = 10, query: Query = "") -> dict:
         """Find photo IDs and links by inclusive UTC dates (YYYY-MM-DD) and exact city/country names.
         Use query for semantic search (e.g. 'dog at the beach'); date and place filters still apply.
-        Use immich_view with the returned IDs to see the photos."""
+        Use immich_view with the returned IDs to see the photos. If truncated is true, more photos matched."""
         return await call(sources.photos, config["immich"], start, end, city, country, limit, query)
 
     @servers["immich"].tool(annotations=READ, structured_output=False)

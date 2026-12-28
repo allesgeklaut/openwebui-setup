@@ -28,7 +28,7 @@ restart the container after credential changes.
 
 | Name | Credentials and scope | Read operations |
 |---|---|---|
-| `nextcloud` | Reachable HTTPS base URL, user ID and app password. Prefer a dedicated account with read-only shares. | List folders, search filenames, read TXT/MD/CSV/JSON up to 10 MB or PDF/office files up to 100 MB. View PDF pages or JPEG, PNG, WebP, GIF, BMP and TIFF images up to 50 MB. |
+| `nextcloud` | Reachable HTTPS base URL, user ID and app password. Prefer a dedicated account with read-only shares. | List folders, search filenames, read TXT/MD/CSV/JSON up to 10 MB or PDF/office files up to 100 MB. View PDF pages from files up to 100 MB or JPEG/MPO, PNG, WebP, GIF, BMP and TIFF images up to 50 MB. |
 | `paperless` | Browser base URL for links, API token for an account with document view permission. | Search indexed titles and OCR text, filter by exact case-insensitive correspondent/tag/type or inclusive creation dates, read OCR text, or view preview pages by ID. Search and read include download links; log in to Paperless in the browser to use them. The default download serves the archive if available; the original link always requests the original. |
 | `freshrss` | Username and separate API password from the FreshRSS profile. Enable API access. | Filter the newest 50 unread entries without marking them read. |
 | `youtube` | No sign-in. | Fetch existing public captions by video URL or ID. Captions may be absent or blocked by YouTube. |
@@ -40,25 +40,35 @@ without a browser login challenge or redirects. The connector uses WebDAV
 authentication. It cannot narrow the source account's privileges outside the
 tools, so grant only the needed files and permissions.
 
+Nextcloud file listings and searches return up to 100 entries (default 15).
+Paperless search, Immich metadata and smart search, and FreshRSS unread lookup
+return up to 20 results each. `truncated` indicates more results matched than
+were returned. For FreshRSS this applies only to the 50 unread entries scanned.
+
 Use a `read` tool for text (12,000 characters per chunk; continue with
 `next_offset`). Nextcloud sends binary documents to the internal Tika service
-with a 32 MB extracted-text response limit. Large file
-reads and previews share one slot; the connector has a 180-second call budget
-and a 120-second HTTP read/write inactivity timeout for these operations.
+with a 32 MB extracted-text response limit and does not cache extracted text.
+Nextcloud reads and all previews share one slot and have a 180-second call
+budget, including time waiting for the slot. Their HTTP read/write inactivity
+timeout is 120 seconds. Other calls have a 45-second call budget.
 Tika runs the `-full` image with Tesseract for German and English
-(`../tika/tika-config.json`), so scanned PDFs are OCR'd. A very long scan can
-exceed the call budget; use `nextcloud_view` for selected pages instead.
+(`../tika/tika-config.json`). OCR takes about 3–6 seconds per dense page and
+Tika returns no text until OCR finishes, so scans of roughly 30 pages can time
+out. Use `nextcloud_view` for selected PDF pages.
 The connector keeps its filesystem read-only and buffers large bodies in a
 bounded `/tmp` tmpfs. The Tika parser may impose its own resource/time limits.
 
 Use a `view` tool when the model needs pixels. PDF tools render up to four pages
 at a time, starting at page 1; continue with `next_page`. Paperless previews
 may be PDFs or images. Document views output JPEGs with a longest side of about
-1600 px, and Immich previews use 1024 px. Raster images above 100 megapixels are
-rejected. Only the first frame of an image is shown. JPEG previews are
-orientation-corrected and omit source metadata, including EXIF/GPS. In Open
-WebUI, use the direct MCP connection with a tool-capable, vision-capable model
-and native function calling, with the model's Vision capability enabled.
+1600 px, and Immich previews use up to 1024 px. Each render runs in a worker
+process with a 60-second timeout. The worker is killed if the render times out
+or is cancelled. The decoding limit is 100 megapixels for JPEG/MPO and
+40 megapixels for other raster formats. Only the first frame of an image is
+shown. JPEG previews are orientation-corrected and omit source metadata,
+including EXIF/GPS. In Open WebUI, use the direct MCP connection with a
+tool-capable, vision-capable model and native function calling, with the
+model's Vision capability enabled.
 
 ## Register and test
 

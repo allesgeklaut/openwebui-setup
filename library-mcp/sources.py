@@ -7,7 +7,7 @@ from datetime import timedelta
 from html import unescape
 from io import BytesIO
 from pathlib import PurePosixPath
-from tempfile import TemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryFile
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from uuid import UUID
 from xml.sax.saxutils import escape
@@ -15,22 +15,24 @@ from xml.sax.saxutils import escape
 import httpx
 import pypdfium2 as pdfium
 import requests
-from anyio import to_thread
+from anyio import BrokenWorkerProcess, fail_after, to_process, to_thread
 from defusedxml.ElementTree import fromstring
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError, WebPImagePlugin
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import NoTranscriptFound, TranscriptsDisabled
 
 TEXT_TYPES = {".txt", ".md", ".csv", ".json"}
 DOCUMENT_TYPES = {".pdf", ".docx", ".odt", ".xlsx", ".pptx", ".rtf"}
-IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+IMAGE_TYPES = {".jpg", ".jpeg", ".mpo", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF")
 TEXT_LIMIT = 10_000_000
 DOCUMENT_LIMIT = 100_000_000
 IMAGE_LIMIT = 50_000_000
 EXTRACTED_LIMIT = 32_000_000
-# Pillow checks dimensions during open; also enforce this on its warning path.
-Image.MAX_IMAGE_PIXELS = 100_000_000
+JPEG_PIXELS = 100_000_000
+OTHER_IMAGE_PIXELS = 40_000_000
+Image.MAX_IMAGE_PIXELS = JPEG_PIXELS
+RENDER_TIMEOUT = 60
 LARGE_TIMEOUT = httpx.Timeout(120, connect=10, pool=10)
 PAPERLESS = "http://paperless-webserver-1:8000/api/documents/"
 IMMICH = "http://immich-server:2283/api/"
@@ -101,7 +103,7 @@ async def files(cfg, folder, query, limit):
           <d:depth>infinity</d:depth></d:scope></d:from>
           <d:where><d:like caseless="yes"><d:prop><d:displayname/></d:prop>
           <d:literal>%{pattern}%</d:literal></d:like></d:where>
-          <d:orderby/><d:limit><d:nresults>{limit}</d:nresults></d:limit>
+          <d:orderby/><d:limit><d:nresults>{limit + 1}</d:nresults></d:limit>
           </d:basicsearch></d:searchrequest>"""
     else:
         method, url = "PROPFIND", scope.rstrip("/") + "/"
@@ -117,12 +119,12 @@ async def files(cfg, folder, query, limit):
         path = href[len(prefix):].rstrip("/")
         if query and query.casefold() not in path.split("/")[-1].casefold():
             continue
+        if len(results) == limit:
+            return {"entries": results, "truncated": True}
         results.append({"path": path, "folder": href.endswith("/") or
                         node.findtext(".//{DAV:}getcontenttype") == "httpd/unix-directory",
                         "modified": node.findtext(".//{DAV:}getlastmodified")})
-        if len(results) >= limit:
-            break
-    return {"entries": results}
+    return {"entries": results, "truncated": False}
 
 
 async def file_text(cfg, path, offset):
@@ -170,7 +172,10 @@ async def documents(cfg, query, limit, correspondent="", tag="", document_type="
         raise Unavailable("Provide a search query or at least one Paperless filter.")
     data = await fetch("GET", PAPERLESS, headers={"Authorization": "Token " + cfg["token"]},
                        params={**criteria, "page_size": limit, "fields": "id,title,created"})
-    return {"documents": [document_meta(cfg, d) for d in json.loads(data)["results"][:limit]]}
+    response = json.loads(data)
+    results = response["results"]
+    return {"documents": [document_meta(cfg, d) for d in results[:limit]],
+            "truncated": bool(response.get("next")) or len(results) > limit}
 
 
 def document_meta(cfg, doc):
@@ -192,31 +197,40 @@ async def nextcloud_view(cfg, path, first, count):
     url = dav_root(cfg) + dav_path(path)
     ext = PurePosixPath(path).suffix.lower()
     if ext != ".pdf" and ext not in IMAGE_TYPES:
-        raise Unavailable("Choose a PDF or a JPEG, PNG, WebP, GIF, BMP or TIFF image.")
-    with TemporaryFile() as file:
+        raise Unavailable("Choose a PDF or a JPEG/MPO, PNG, WebP, GIF, BMP or TIFF image.")
+    with NamedTemporaryFile() as file:
         await fetch("GET", url, auth=(cfg["user"], cfg["password"]), output=file,
                     limit=DOCUMENT_LIMIT if ext == ".pdf" else IMAGE_LIMIT, timeout=LARGE_TIMEOUT)
-        metadata, images = await to_thread.run_sync(render_pages, file, first, count, ext == ".pdf")
+        file.flush()
+        metadata, images = await render(render_pages, file.name, first, count, ext == ".pdf")
     return {"path": path, **metadata}, images
 
 
 async def paperless_view(cfg, doc_id, first, count):
-    with TemporaryFile() as file:
+    with NamedTemporaryFile() as file:
         await fetch("GET", f"{PAPERLESS}{doc_id}/preview/", output=file,
                     headers={"Authorization": "Token " + cfg["token"]},
                     limit=DOCUMENT_LIMIT, timeout=LARGE_TIMEOUT)
         file.seek(0)
         is_pdf = b"%PDF-" in file.read(1024)
-        metadata, images = await to_thread.run_sync(render_pages, file, first, count, is_pdf)
+        metadata, images = await render(render_pages, file.name, first, count, is_pdf)
     return {"document_id": doc_id, **metadata}, images
 
 
-def render_pages(file, first, count, is_pdf):
-    file.seek(0)
+async def render(fn, *args):
+    try:
+        with fail_after(RENDER_TIMEOUT):
+            return await to_process.run_sync(fn, *args, cancellable=True)
+    except TimeoutError:
+        raise Unavailable("Preview rendering timed out. Try a different file or fewer pages.") from None
+    except BrokenWorkerProcess:
+        raise Unavailable("The preview renderer stopped unexpectedly.") from None
+
+
+def render_pages(path, first, count, is_pdf):
     if is_pdf:
-        # All view calls share one gate, including while PDFium is running.
         try:
-            with pdfium.PdfDocument(file) as doc:
+            with pdfium.PdfDocument(path) as doc:
                 total = len(doc)
                 if first > total:
                     raise Unavailable("Page is past the end of the document.")
@@ -228,7 +242,7 @@ def render_pages(file, first, count, is_pdf):
         if first != 1:
             raise Unavailable("Image previews only have page 1.")
         total = end = 1
-        images = [render_image(file, 1600)]
+        images = [render_image(path, 1600)]
     return {"page": first, "pages": len(images), "page_count": total,
             "next_page": end + 1 if end < total else None}, images
 
@@ -244,18 +258,36 @@ def render_pdf_page(doc, index):
                 return jpeg(image)
 
 
-def render_image(file, longest):
+def render_image(path, longest):
     try:
-        with Image.open(file, formats=IMAGE_FORMATS) as image:
-            if image.width * image.height > Image.MAX_IMAGE_PIXELS:
-                raise Unavailable("Image exceeds the 100-megapixel decoding limit.")
-            image.thumbnail((longest, longest), Image.Resampling.LANCZOS)
-            ImageOps.exif_transpose(image, in_place=True)
-            return jpeg(image)
+        with open(path, "rb") as file:
+            header = file.read(30)
+            if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+                # Pillow allocates WebP canvases during open, before we see image.size.
+                size = WebPImagePlugin._get_size(header)
+                if size is None:
+                    raise Unavailable("Could not decode a supported image.")
+                check_image_size(size, OTHER_IMAGE_PIXELS)
+            file.seek(0)
+            with Image.open(file, formats=IMAGE_FORMATS) as image:
+                is_jpeg = image.format in {"JPEG", "MPO"}
+                check_image_size(image.size, JPEG_PIXELS if is_jpeg else OTHER_IMAGE_PIXELS)
+                if is_jpeg:
+                    # Square draft targets can leave wide or tall JPEGs decoding at full size.
+                    scale = longest / max(image.size)
+                    image.draft(None, tuple(max(1, int(side * scale)) for side in image.size))
+                image.thumbnail((longest, longest), Image.Resampling.LANCZOS)
+                ImageOps.exif_transpose(image, in_place=True)
+                return jpeg(image)
     except Image.DecompressionBombError:
-        raise Unavailable("Image exceeds the 100-megapixel decoding limit.") from None
+        raise Unavailable("Image exceeds the decoding limit (100 MP for JPEG/MPO, 40 MP for other formats).") from None
     except (UnidentifiedImageError, OSError, ValueError):
         raise Unavailable("Could not decode a supported image.") from None
+
+
+def check_image_size(size, max_pixels):
+    if math.prod(size) > max_pixels:
+        raise Unavailable(f"Image exceeds the {max_pixels // 1_000_000}-megapixel decoding limit.")
 
 
 def jpeg(image):
@@ -293,13 +325,13 @@ async def unread(cfg, topic, limit):
         title = x.get("title", "")[:300]
         if topic.casefold() not in (title + " " + text).casefold():
             continue
+        if len(items) == limit:
+            return {"articles": items, "truncated": True}
         link = next((a["href"] for a in x.get("alternate", [])
                      if a.get("href", "").startswith(("https://", "http://"))), None)
         items.append({"title": title, "published": x.get("published"), "url": link,
                       "source": x.get("origin", {}).get("title", ""), "excerpt": text[:1500]})
-        if len(items) >= limit:
-            break
-    return {"articles": items}
+    return {"articles": items, "truncated": False}
 
 
 async def photos(cfg, start, end, city, country, limit, query=""):
@@ -323,25 +355,28 @@ async def photos(cfg, start, end, city, country, limit, query=""):
     operation = "smart" if query else "metadata"
     data = await fetch("POST", f"{IMMICH}search/{operation}",
                        headers={"x-api-key": cfg["token"]}, json=params)
+    assets = json.loads(data)["assets"]
+    items = assets["items"]
     matches = []
-    for item in json.loads(data)["assets"]["items"][:limit]:
+    for item in items[:limit]:
         exif = item.get("exifInfo") or {}
         ident = str(UUID(item["id"]))
         matches.append({"id": ident, "url": cfg["url"] + "/photos/" + ident,
                         "taken": item.get("fileCreatedAt"), "city": exif.get("city"),
                         "country": exif.get("country")})
-    return {"photos": matches}
+    return {"photos": matches,
+            "truncated": bool(assets.get("nextCursor") or assets.get("nextPage")) or len(items) > limit}
 
 
 async def immich_view(cfg, photo_ids):
     images = []
     for ident in photo_ids:
-        with TemporaryFile() as file:
+        with NamedTemporaryFile() as file:
             await fetch("GET", f"{IMMICH}assets/{ident}/thumbnail",
                         headers={"x-api-key": cfg["token"]}, params={"size": "preview"},
                         output=file, limit=16_000_000, timeout=LARGE_TIMEOUT, forbidden=IMMICH_VIEW_DENIED)
-            file.seek(0)
-            images.append(await to_thread.run_sync(render_image, file, 1024))
+            file.flush()
+            images.append(await render(render_image, file.name, 1024))
     return {"photo_ids": [str(ident) for ident in photo_ids]}, images
 
 
