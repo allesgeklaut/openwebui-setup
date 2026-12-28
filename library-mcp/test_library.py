@@ -795,3 +795,50 @@ def test_temporary_login_revoked_on_failure(monkeypatch):
         setup.register({}, login=True)
     assert requests == [("POST", "/api/v1/auths/signin", None),
                         ("POST", "/api/v1/auths/signout", "Bearer temporary")]
+
+
+def caption_data(manual=(), generated=(), audio=None, default=None):
+    tracks = [{"languageCode": code, "name": {"runs": [{"text": code}]}, "baseUrl": "https://www.youtube.com/x",
+               **({"kind": "asr"} if asr else {})}
+              for codes, asr in ((manual, False), (generated, True)) for code in codes]
+    data = {"captionTracks": tracks}
+    if audio is not None:
+        data["audioTracks"] = audio
+    if default is not None:
+        data["defaultAudioTrackIndex"] = default
+    return data
+
+
+DUBS = [{"audioTrackId": "ar.10"}, {"audioTrackId": "de-DE.4"}, {"audioTrackId": "en.10"}]
+
+
+@pytest.mark.parametrize("data,language,expected", [
+    # Dubbed video: ".4" marks the original, whatever YouTube lists first or selects by default.
+    (caption_data(generated=("ar", "de", "en"), audio=DUBS, default=0), "", ("de", True)),
+    (caption_data(generated=("ar", "de", "en"), audio=DUBS), "en", ("en", True)),
+    # Many translations: the single generated track shows what is spoken.
+    (caption_data(manual=("af", "ar", "en"), generated=("en",), audio=[{}]), "", ("en", False)),
+    (caption_data(manual=("fr", "de-DE"), generated=("de",)), "", ("de-DE", False)),
+    (caption_data(manual=("fr", "de-DE")), "de", ("de-DE", False)),
+    # No generated track: YouTube's default caption track.
+    (caption_data(manual=("af", "ja"), audio=[{"defaultCaptionTrackIndex": 1}]), "", ("ja", False)),
+    # Nothing marks an original: English, then German, then whatever exists.
+    (caption_data(manual=("af", "de", "en")), "", ("en", False)),
+    (caption_data(manual=("af", "ja")), "", ("af", False)),
+    (caption_data(manual=("en",)), "fr", None),
+])
+def test_caption_language(monkeypatch, data, language, expected):
+    from types import SimpleNamespace
+
+    from youtube_transcript_api import _transcripts
+
+    monkeypatch.setattr(_transcripts.TranscriptListFetcher, "_fetch_captions_json", lambda *args: data)
+    monkeypatch.setattr(_transcripts.Transcript, "fetch", lambda self: [
+        SimpleNamespace(start=0, text=f"{self.language_code} {self.is_generated}")])
+    if expected is None:
+        with pytest.raises(sources.Unavailable, match="that video or language"):
+            sources.captions("jNQXAC9IVRw", language, 0)
+    else:
+        result = sources.captions("jNQXAC9IVRw", language, 0)
+        assert result["language"] == expected[0]
+        assert result["text"] == f"[0s] {expected[0]} {expected[1]}"

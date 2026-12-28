@@ -20,6 +20,7 @@ from defusedxml.ElementTree import fromstring
 from PIL import Image, ImageOps, UnidentifiedImageError, WebPImagePlugin
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import NoTranscriptFound, TranscriptsDisabled
+from youtube_transcript_api._transcripts import TranscriptList
 
 TEXT_TYPES = {".txt", ".md", ".csv", ".json"}
 DOCUMENT_TYPES = {".pdf", ".docx", ".odt", ".xlsx", ".pptx", ".rtf"}
@@ -506,15 +507,53 @@ class CaptionSession(requests.Session):
         return super().send(request, **kwargs)
 
 
+def original_language(data):
+    """The spoken language. YouTube lists automatically dubbed tracks alphabetically, so order says nothing."""
+    captions = data.get("captionTracks", [])
+    audio = data.get("audioTracks") or [{}]
+    # Audio track ids end in ".4" for the original and ".10" for automatic dubs.
+    original = next((a["audioTrackId"] for a in audio if a.get("audioTrackId", "").endswith(".4")), "")
+    if original:
+        return original.rsplit(".", 1)[0]
+    generated = [t["languageCode"] for t in captions if t.get("kind") == "asr"]
+    if len(generated) == 1:
+        return generated[0]
+    index = data.get("defaultAudioTrackIndex") or 0
+    default = audio[index] if index < len(audio) else {}
+    if default.get("audioTrackId"):
+        return default["audioTrackId"].rsplit(".", 1)[0]
+    caption = default.get("defaultCaptionTrackIndex")
+    return captions[caption]["languageCode"] if caption is not None and caption < len(captions) else ""
+
+
+def choose_track(tracks, language):
+    """Same language in any region; hand-written captions before generated ones."""
+    wanted = language.casefold()
+    base = wanted.split("-")[0]
+    matches = [t for t in tracks if base and t.language_code.casefold().split("-")[0] == base]
+    return min(matches, key=lambda t: (t.is_generated, t.language_code.casefold() != wanted), default=None)
+
+
 def captions(video, language, offset):
     ident = video_id(video)
     try:
         with CaptionSession() as session:
             session.trust_env = False
-            tracks = YouTubeTranscriptApi(http_client=session).list(ident)
-            track = tracks.find_transcript([language]) if language else next(iter(tracks))
+            # list() drops the audio track data needed to find the original language.
+            data = YouTubeTranscriptApi(http_client=session)._fetcher._fetch_captions_json(ident)
+            tracks = list(TranscriptList.build(session, ident, data))
+            if language:
+                track = choose_track(tracks, language)
+            else:
+                track = next(filter(None, (choose_track(tracks, code)
+                                           for code in (original_language(data), "en", "de"))), None)
+                track = track or next(iter(tracks), None)
+            if track is None:
+                raise Unavailable("No public captions available for that video or language.")
             transcript = track.fetch()
-    except (NoTranscriptFound, TranscriptsDisabled, StopIteration):
+    except Unavailable:
+        raise
+    except (NoTranscriptFound, TranscriptsDisabled):
         raise Unavailable("No public captions available for that video or language.") from None
     except Exception:
         raise Unavailable("YouTube could not serve captions. The video or this server's IP may be restricted.") from None

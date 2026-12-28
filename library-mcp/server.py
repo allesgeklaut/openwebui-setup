@@ -161,7 +161,8 @@ def build(config):
 
     @servers["youtube"].tool(annotations=READ)
     async def youtube_transcript(video: FilePath, language: Query = "", offset: Offset = 0) -> dict:
-        """Public YouTube captions by HTTPS video URL or ID. Optional language code, e.g. de. Use next_offset for more."""
+        """Public YouTube captions by HTTPS video URL or ID. Leave language empty to get the video's original
+        language; set a code such as de only if the user asks for that language. Use next_offset for more."""
         return await call(asyncio.to_thread, sources.captions, video, language, offset)
 
     @servers["immich"].tool(annotations=READ)
