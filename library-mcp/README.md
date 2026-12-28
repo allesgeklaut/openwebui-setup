@@ -30,7 +30,7 @@ restart the container after credential changes.
 |---|---|---|
 | `nextcloud` | Reachable HTTPS base URL, user ID and app password. Prefer a dedicated account with read-only shares. | List folders, search filenames, read TXT/MD/CSV/JSON up to 10 MB or PDF/office files up to 100 MB. View PDF pages from files up to 100 MB or JPEG/MPO, PNG, WebP, GIF, BMP and TIFF images up to 50 MB. |
 | `paperless` | Browser base URL for links, API token for an account with document view permission. | Search indexed titles and OCR text, filter by exact case-insensitive correspondent/tag/type or inclusive creation dates, read OCR text, or view preview pages by ID. Search and read include download links; log in to Paperless in the browser to use them. The default download serves the archive if available; the original link always requests the original. |
-| `freshrss` | Username and separate API password from the FreshRSS profile. Enable API access. | Filter the newest 50 unread entries without marking them read. |
+| `freshrss` | Username and separate API password from the FreshRSS profile. Enable API access. | List folders and feed titles. Find articles by topic in title, text or feed name, optionally filtered by folder or feed, unread by default (`include_read` adds already-read articles), paged with `continuation`. Never marks articles read. |
 | `youtube` | No sign-in. | Fetch existing public captions by video URL or ID. Captions may be absent or blocked by YouTube. |
 | `immich` | Browser base URL for links and a key with `asset.read` for search and `asset.view` for previews. | Immich v4 search by UTC dates and exact city/country, optionally with a semantic query when Immich smart search is enabled. Returns photo IDs and links. View JPEG previews for up to six IDs at a time. No originals or GPS data. |
 
@@ -41,9 +41,11 @@ authentication. It cannot narrow the source account's privileges outside the
 tools, so grant only the needed files and permissions.
 
 Nextcloud file listings and searches return up to 100 entries (default 15).
-Paperless search, Immich metadata and smart search, and FreshRSS unread lookup
+Paperless search, Immich metadata and smart search, and FreshRSS article lookup
 return up to 20 results each. `truncated` indicates more results matched than
-were returned. For FreshRSS this applies only to the 50 unread entries scanned.
+were returned. A FreshRSS call scans at most 1000 articles in batches of 200;
+if `truncated` is true, pass its `continuation` unchanged to resume exactly
+after the last article returned, without skipping or repeating entries.
 
 Use a `read` tool for text (12,000 characters per chunk; continue with
 `next_offset`). Nextcloud sends binary documents to the internal Tika service

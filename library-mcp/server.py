@@ -142,10 +142,22 @@ def build(config):
         return await view(heavy, sources.paperless_view, config["paperless"], document_id, page, pages)
 
     @servers["freshrss"].tool(annotations=READ)
-    async def freshrss_unread(topic: Query = "", limit: Limit = 10) -> dict:
-        """Find a phrase in the 50 newest unread stories. Reading does not change read status.
-        If truncated is true, more stories matched among those scanned."""
-        return await call(sources.unread, config["freshrss"], topic, limit)
+    async def freshrss_articles(topic: Query = "", limit: Limit = 10, folder: Query = "", feed: Query = "",
+                                include_read: bool = False, continuation: Query = "") -> dict:
+        """List articles, newest first, optionally only those whose title, text or feed name contains the
+        topic; unread articles by default.
+        Use freshrss_feeds to discover folder and feed names for the folder and feed filters;
+        include_read also returns already-read articles. If truncated is true, pass the returned
+        continuation unchanged for more; do this even if no articles came back, because not everything
+        was searched yet. YouTube article links can be passed to the
+        youtube_transcript tool for captions."""
+        return await call(sources.articles, config["freshrss"], topic, limit, folder, feed,
+                          include_read, continuation)
+
+    @servers["freshrss"].tool(annotations=READ)
+    async def freshrss_feeds() -> dict:
+        """List folder names and the feed titles inside each. Use these names to filter freshrss_articles."""
+        return await call(sources.feeds, config["freshrss"])
 
     @servers["youtube"].tool(annotations=READ)
     async def youtube_transcript(video: FilePath, language: Query = "", offset: Offset = 0) -> dict:

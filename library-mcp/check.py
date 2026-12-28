@@ -14,14 +14,13 @@ from sources import IMAGE_TYPES, IMMICH_VIEW_DENIED
 
 async def check(name, key, nextcloud_path):
     probes = {
-        "nextcloud": ("nextcloud_files", {"limit": 20}),
-        "paperless": ("paperless_search", {"created_from": "0001-01-01", "limit": 1}),
-        "freshrss": ("freshrss_unread", {"limit": 1}),
-        "youtube": ("youtube_transcript", {"video": "jNQXAC9IVRw"}),
-        "immich": ("immich_photos", {"limit": 1}),
+        "nextcloud": [("nextcloud_files", {"limit": 20})],
+        "paperless": [("paperless_search", {"created_from": "0001-01-01", "limit": 1})],
+        "freshrss": [("freshrss_feeds", {}), ("freshrss_articles", {"limit": 1})],
+        "youtube": [("youtube_transcript", {"video": "jNQXAC9IVRw"})],
+        "immich": [("immich_photos", {"limit": 1})],
     }
     url = f"http://127.0.0.1:8000/{name}/mcp"
-    tool, args = probes[name]
     async with httpx.AsyncClient(headers={"Authorization": "Bearer " + key}, trust_env=False,
                                  timeout=httpx.Timeout(190, connect=5)) as http:
         async with streamable_http_client(url, http_client=http) as (read, write, _):
@@ -30,12 +29,14 @@ async def check(name, key, nextcloud_path):
                 tools = (await session.list_tools()).tools
                 if not tools or not all(t.annotations and t.annotations.readOnlyHint for t in tools):
                     return "unexpected tools"
-                result = await session.call_tool(tool, args)
-                if result.isError:
-                    return "tool failed"
-                payload = json.loads(result.content[0].text)
-                if "error" in payload:
-                    return payload["error"]
+                payload = {}
+                for tool, args in probes[name]:
+                    result = await session.call_tool(tool, args)
+                    if result.isError:
+                        return "tool failed"
+                    payload = json.loads(result.content[0].text)
+                    if "error" in payload:
+                        return payload["error"]
                 if name == "youtube":
                     return "OK" if payload.get("text") else "no captions returned"
                 if name == "nextcloud":

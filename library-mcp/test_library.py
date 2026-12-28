@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import time
 from datetime import date
 from io import BytesIO
@@ -263,20 +264,202 @@ async def test_document_search_filters(client, cfg, monkeypatch):
     fetch.assert_awaited_once()
 
 
-@pytest.mark.parametrize("topic,truncated", [("source", False), ("", True)])
-async def test_rss(cfg, monkeypatch, topic, truncated):
-    feed = {"items": [{"title": "New", "summary": {"content": "<p>Open source</p>"}},
-                      {"title": "Old source", "categories": ["user/-/state/com.google/read"]},
-                      {"title": "Other unread"}],
-            "continuation": "more items outside the scan"}
-    fetch = AsyncMock(side_effect=[b"Auth=example\n", json.dumps(feed)])
+RSS_SUBSCRIPTIONS = json.dumps({"subscriptions": [
+    {"id": "feed/11", "title": "Tech Daily", "categories": [{"id": "user/-/label/News", "label": "News"}]},
+    {"id": "feed/22", "title": "Gaming Now", "categories": [{"id": "user/-/label/News", "label": "News"}]},
+    {"id": "feed/33", "title": "Morning Now", "categories": [{"id": "user/-/label/News", "label": "News"}]},
+    {"id": "feed/44", "title": "Cooking", "categories": [{"id": "user/-/label/Food", "label": "Food"}]},
+    {"id": "feed/55", "title": "Café Review", "categories": [{"id": "user/-/label/My Café", "label": "My Café"}]},
+    {"id": "feed/66", "title": "Deep Dive", "categories": [{"id": "user/-/label/Deep/Dives", "label": "Deep/Dives"}]},
+]})
+
+
+def rss_item(i, title=None, body="plain text", read=False, origin="Some Feed"):
+    return {"id": f"tag:google.com,2005:reader/item/{i:016x}",
+            "title": title or f"Item {i}", "categories": ["user/-/state/com.google/read"] if read else [],
+            "summary": {"content": body}, "origin": {"title": origin}, "published": 1_700_000_000,
+            "alternate": [{"href": f"https://example.org/{i}"}]}
+
+
+def rss_backend(items):
+    # Emulates FreshRSS: newest first, c=<decimal id> resumes after that entry, batches of 200.
+    async def backend(method, url, **kwargs):
+        if method == "POST":
+            assert url.endswith("/accounts/ClientLogin")
+            return b"Auth=example\n"
+        assert method == "GET"
+        if url.endswith("/subscription/list"):
+            assert kwargs["params"] == {"output": "json"}
+            return RSS_SUBSCRIPTIONS.encode()
+        assert "/stream/contents/" in url and kwargs["limit"] == 40_000_000
+        params = kwargs["params"]
+        assert params["output"] == "json" and params["n"] == 200
+        batch = items
+        if "c" in params:
+            assert params["c"].isdecimal()
+            batch = [x for x in items if int(x["id"][-16:], 16) < int(params["c"])]
+        return json.dumps({"items": batch[:200]}).encode()
+    return backend
+
+
+async def test_rss_feeds(cfg, monkeypatch):
+    fetch = AsyncMock(side_effect=rss_backend([]))
     monkeypatch.setattr(sources, "fetch", fetch)
-    result = await sources.unread(cfg["freshrss"], topic, 1)
-    assert result["truncated"] is truncated
-    assert len(result["articles"]) == 1
-    assert result["articles"][0]["excerpt"] == "Open source"
-    assert fetch.await_args.args[0] == "GET"
-    assert fetch.await_args.kwargs["params"]["xt"].endswith("/read")
+    result = await sources.feeds(cfg["freshrss"])
+    assert result == {"folders": [
+        {"name": "News", "feeds": ["Tech Daily", "Gaming Now", "Morning Now"]},
+        {"name": "Food", "feeds": ["Cooking"]},
+        {"name": "My Café", "feeds": ["Café Review"]},
+        {"name": "Deep/Dives", "feeds": ["Deep Dive"]},
+    ]}
+    assert "http" not in json.dumps(result)
+    assert [c.args[0] for c in fetch.await_args_list] == ["POST", "GET"]
+
+
+async def test_rss_folder_filter(cfg, monkeypatch):
+    fetch = AsyncMock(side_effect=rss_backend([rss_item(3, "Hello world", origin="Café Review")]))
+    monkeypatch.setattr(sources, "fetch", fetch)
+    result = await sources.articles(cfg["freshrss"], "hello", 5, folder="MY CAFÉ")
+    assert [a["title"] for a in result["articles"]] == ["Hello world"]
+    assert result["truncated"] is False and result["continuation"] is None
+    stream = fetch.await_args_list[2]
+    assert stream.args[1] == ("http://freshrss/api/greader.php/reader/api/0/stream/contents/"
+                              "user/-/label/My%20Caf%C3%A9")
+
+
+async def test_rss_unread_default_and_include_read(cfg, monkeypatch):
+    items = [rss_item(3, "Third", read=True), rss_item(2, "Second", body="<p>Open source</p>"),
+             rss_item(1, "First", read=True)]
+    fetch = AsyncMock(side_effect=rss_backend(items))
+    monkeypatch.setattr(sources, "fetch", fetch)
+    result = await sources.articles(cfg["freshrss"], "", 5)
+    assert [(a["title"], a["read"], a["excerpt"]) for a in result["articles"]] == [("Second", False, "Open source")]
+    first = fetch.await_args_list[1]
+    assert first.args[1].endswith("/stream/contents/user/-/state/com.google/reading-list")
+    assert first.kwargs["params"]["xt"].endswith("/read")
+    result = await sources.articles(cfg["freshrss"], "", 5, include_read=True)
+    assert [(a["title"], a["read"]) for a in result["articles"]] == [
+        ("Third", True), ("Second", False), ("First", True)]
+    assert "xt" not in fetch.await_args_list[3].kwargs["params"]
+    assert [c.args[0] for c in fetch.await_args_list] == ["POST", "GET", "POST", "GET"]
+
+
+async def test_rss_topic_matches_feed_name_and_ampersand_folder(cfg, monkeypatch):
+    subs = {"subscriptions": [{"id": "feed/1", "title": "Clips", "categories": [{"label": "Q & A"}]}]}
+    items = [rss_item(2, origin="Cooking Channel"), rss_item(1)]
+
+    async def backend(method, url, **kwargs):
+        if method == "POST":
+            return b"Auth=example\n"
+        return json.dumps(subs if url.endswith("/subscription/list") else {"items": items}).encode()
+
+    fetch = AsyncMock(side_effect=backend)
+    monkeypatch.setattr(sources, "fetch", fetch)
+    result = await sources.articles(cfg["freshrss"], "cooking", 5, folder="q & a")
+    assert [a["source"] for a in result["articles"]] == ["Cooking Channel"]
+    assert fetch.await_args.args[1].endswith("/stream/contents/user/-/label/Q%20%26%20A")
+
+
+async def test_rss_feed_filter(cfg, monkeypatch):
+    fetch = AsyncMock(side_effect=rss_backend([rss_item(1)]))
+    monkeypatch.setattr(sources, "fetch", fetch)
+    await sources.articles(cfg["freshrss"], "", 5, feed="tech")
+    await sources.articles(cfg["freshrss"], "", 5, feed="COOKING")
+    await sources.articles(cfg["freshrss"], "", 5, folder="News", feed="daily")
+    streams = [c.args[1] for c in fetch.await_args_list if "/stream/contents/" in c.args[1]]
+    assert streams == ["http://freshrss/api/greader.php/reader/api/0/stream/contents/feed/11",
+                       "http://freshrss/api/greader.php/reader/api/0/stream/contents/feed/44",
+                       "http://freshrss/api/greader.php/reader/api/0/stream/contents/feed/11"]
+
+
+async def test_rss_name_errors(cfg, monkeypatch):
+    fetch = AsyncMock(side_effect=rss_backend([]))
+    monkeypatch.setattr(sources, "fetch", fetch)
+    for kwargs, message in [
+        ({"folder": "nope"}, "Unknown folder. Folders: News, Food, My Café, Deep/Dives"),
+        ({"folder": "deep/dives"}, 'Folder "Deep/Dives" cannot be addressed'),
+        ({"feed": "now"}, "Ambiguous feed. Matches: Gaming Now, Morning Now"),
+        ({"feed": "zzz"}, "Unknown feed. Feeds: Tech Daily, Gaming Now, Morning Now, Cooking, Café Review, Deep Dive"),
+        ({"folder": "News", "feed": "cooking"}, 'Feed "Cooking" is not in folder "News".'),
+    ]:
+        with pytest.raises(sources.Unavailable, match=re.escape(message)):
+            await sources.articles(cfg["freshrss"], "", 5, **kwargs)
+
+
+async def test_rss_name_list_is_capped(cfg, monkeypatch):
+    subs = {"subscriptions": [{"id": f"feed/{i}", "title": f"Feed {i:02}",
+                               "categories": [{"label": "All"}]} for i in range(1, 13)]}
+
+    async def backend(method, url, **kwargs):
+        if method == "POST":
+            return b"Auth=example\n"
+        return json.dumps(subs).encode()
+
+    fetch = AsyncMock(side_effect=backend)
+    monkeypatch.setattr(sources, "fetch", fetch)
+    with pytest.raises(sources.Unavailable) as excinfo:
+        await sources.articles(cfg["freshrss"], "", 5, feed="zzz")
+    message = str(excinfo.value)
+    assert "Feed 01, Feed 02" in message and "and 2 more" in message
+    assert "Feed 11" not in message and "Feed 12" not in message
+
+
+async def test_rss_paging_resumes_after_last_consumed_item(cfg, monkeypatch):
+    items = [rss_item(i, f"match {i}" if i % 10 == 0 else f"item {i}") for i in range(250, 0, -1)]
+    fetch = AsyncMock(side_effect=rss_backend(items))
+    monkeypatch.setattr(sources, "fetch", fetch)
+    titles, cont = [], ""
+    for page in range(5):
+        result = await sources.articles(cfg["freshrss"], "match", 5, continuation=cont)
+        titles += [a["title"] for a in result["articles"]]
+        stream = fetch.await_args_list[-1]
+        if page == 0:
+            assert "c" not in stream.kwargs["params"]
+        else:
+            assert stream.kwargs["params"]["c"] == cont
+        cont = result["continuation"] or ""
+        assert result["truncated"] is (cont != "")
+        if cont:
+            assert cont == result["articles"][-1]["title"].split()[-1]
+    assert titles == [f"match {i}" for i in range(250, 0, -10)]
+    assert [c.args[0] for c in fetch.await_args_list] == ["POST", "GET"] * 5
+
+
+async def test_rss_scan_cap_keeps_continuation(cfg, monkeypatch):
+    items = [rss_item(i) for i in range(1200, 0, -1)]
+    fetch = AsyncMock(side_effect=rss_backend(items))
+    monkeypatch.setattr(sources, "fetch", fetch)
+    result = await sources.articles(cfg["freshrss"], "zzz", 10)
+    assert result == {"articles": [], "truncated": True, "continuation": "201"}
+    streams = [c for c in fetch.await_args_list if "/stream/contents/" in c.args[1]]
+    assert [s.kwargs["params"].get("c") for s in streams] == [None, "1001", "801", "601", "401"]
+    result = await sources.articles(cfg["freshrss"], "zzz", 10, continuation="201")
+    assert result == {"articles": [], "truncated": False, "continuation": None}
+
+
+@pytest.mark.parametrize("bad", ["1a2b", "-5", "1 2", "+7", "٣"])
+async def test_rss_continuation_validation(cfg, monkeypatch, bad):
+    fetch = AsyncMock(side_effect=rss_backend([]))
+    monkeypatch.setattr(sources, "fetch", fetch)
+    with pytest.raises(sources.Unavailable, match="decimal"):
+        await sources.articles(cfg["freshrss"], "", 5, continuation=bad)
+    fetch.assert_not_awaited()
+
+
+async def test_rss_tools_via_mcp(client, cfg, monkeypatch):
+    fetch = AsyncMock(side_effect=rss_backend([rss_item(1, "Hello world", body="<p>Open source</p>")]))
+    monkeypatch.setattr(sources, "fetch", fetch)
+    result = await tool_call(client, cfg, "freshrss", "freshrss_feeds")
+    payload = json.loads(result["content"][0]["text"])
+    assert [f["name"] for f in payload["folders"]] == ["News", "Food", "My Café", "Deep/Dives"]
+    result = await tool_call(client, cfg, "freshrss", "freshrss_articles", topic="HELLO", feed="tech", limit=1)
+    payload = json.loads(result["content"][0]["text"])
+    assert payload["truncated"] is False and payload["continuation"] is None
+    assert payload["articles"] == [{"title": "Hello world", "published": 1_700_000_000,
+                                    "url": "https://example.org/1", "source": "Some Feed",
+                                    "excerpt": "Open source", "read": False}]
+    result = await tool_call(client, cfg, "freshrss", "freshrss_articles", continuation="x")
+    assert "decimal" in json.loads(result["content"][0]["text"])["error"]
 
 
 @pytest.mark.parametrize("query,operation", [("", "metadata"), (" red barn ", "smart")])

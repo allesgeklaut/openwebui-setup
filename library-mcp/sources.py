@@ -36,11 +36,15 @@ RENDER_TIMEOUT = 60
 LARGE_TIMEOUT = httpx.Timeout(120, connect=10, pool=10)
 PAPERLESS = "http://paperless-webserver-1:8000/api/documents/"
 IMMICH = "http://immich-server:2283/api/"
+FRESHRSS = "http://freshrss/api/greader.php"
 IMMICH_VIEW_DENIED = "Immich API key needs the asset.view permission to show photo previews."
+RSS_BATCH = 200
+RSS_SCAN = 1000
+RSS_STREAM_LIMIT = 40_000_000
 
 
 class Unavailable(Exception):
-    """Only fixed, non-sensitive messages may be exposed to the caller."""
+    """Messages reach the caller: no backend details, only the user's own folder or feed names."""
 
 
 async def fetch(method, url, *, limit=4_000_000, timeout=20, output=None, forbidden=None, **kwargs):
@@ -306,32 +310,125 @@ def encode_jpeg(image):
         return data.getvalue()
 
 
-async def unread(cfg, topic, limit):
-    base = "http://freshrss/api/greader.php"
-    login = await fetch("POST", base + "/accounts/ClientLogin", limit=8192,
+async def freshrss_login(cfg):
+    login = await fetch("POST", FRESHRSS + "/accounts/ClientLogin", limit=8192,
                         data={"Email": cfg["user"], "Passwd": cfg["password"]})
     token = next((line[5:] for line in login.decode().splitlines() if line.startswith("Auth=")), "")
     if not token:
         raise Unavailable("FreshRSS API login failed.")
-    data = await fetch("GET", base + "/reader/api/0/stream/contents/user/-/state/com.google/reading-list",
-                       headers={"Authorization": "GoogleLogin auth=" + token},
-                       params={"xt": "user/-/state/com.google/read", "n": 50, "output": "json"})
-    items = []
-    for x in json.loads(data)["items"]:
-        if any(c.endswith("/state/com.google/read") for c in x.get("categories", [])):
-            continue
-        body = (x.get("summary") or x.get("content") or {}).get("content", "")
-        text = " ".join(unescape(re.sub("<[^>]*>", " ", body)).split())
-        title = x.get("title", "")[:300]
-        if topic.casefold() not in (title + " " + text).casefold():
-            continue
+    return {"Authorization": "GoogleLogin auth=" + token}
+
+
+async def freshrss_subscriptions(headers):
+    data = await fetch("GET", FRESHRSS + "/reader/api/0/subscription/list",
+                       headers=headers, params={"output": "json"})
+    return json.loads(data)["subscriptions"]
+
+
+async def feeds(cfg):
+    folders = []
+    for sub in await freshrss_subscriptions(await freshrss_login(cfg)):
+        for category in sub.get("categories", []):
+            name = category.get("label", "")
+            folder = next((f for f in folders if f["name"] == name), None)
+            if folder is None:
+                folder = {"name": name, "feeds": []}
+                folders.append(folder)
+            folder["feeds"].append(sub.get("title", ""))
+    return {"folders": folders}
+
+
+def name_list(names, cap=10):
+    more = len(names) - cap
+    return ", ".join(names[:cap]) + (f" and {more} more" if more > 0 else "")
+
+
+def freshrss_folder(subscriptions, name):
+    folders = []
+    for sub in subscriptions:
+        for category in sub.get("categories", []):
+            label = category.get("label", "")
+            if label not in folders:
+                folders.append(label)
+    real = next((f for f in folders if f.casefold() == name.casefold()), None)
+    if real is None:
+        raise Unavailable(f"Unknown folder. Folders: {name_list(folders) or 'none'}")
+    # FreshRSS splits the decoded path on "/". Other characters round-trip.
+    if "/" in real:
+        raise Unavailable(f'Folder "{real}" cannot be addressed through the FreshRSS API path.')
+    return real
+
+
+def freshrss_feed(subscriptions, name):
+    exact = [s for s in subscriptions if s.get("title", "").casefold() == name.casefold()]
+    if len(exact) != 1:
+        partial = [s for s in subscriptions if name.casefold() in s.get("title", "").casefold()]
+        if len(partial) > 1:
+            raise Unavailable(f'Ambiguous feed. Matches: {name_list([s.get("title", "") for s in partial])}')
+        if not partial:
+            raise Unavailable(f"Unknown feed. Feeds: {name_list([s.get('title', '') for s in subscriptions]) or 'none'}")
+        exact = partial
+    return exact[0]
+
+
+def freshrss_continuation(item):
+    _, _, digits = item.get("id", "").rpartition("/")
+    if not re.fullmatch("[0-9a-f]+", digits, re.IGNORECASE):
+        raise Unavailable("FreshRSS returned an unexpected item id.")
+    return str(int(digits, 16))
+
+
+async def articles(cfg, topic, limit, folder="", feed="", include_read=False, continuation=""):
+    if continuation and not (continuation.isascii() and continuation.isdecimal()):
+        raise Unavailable("continuation must be the decimal number from an earlier response.")
+    headers = await freshrss_login(cfg)
+    stream = FRESHRSS + "/reader/api/0/stream/contents/user/-/state/com.google/reading-list"
+    if folder or feed:
+        subscriptions = await freshrss_subscriptions(headers)
+        real = freshrss_folder(subscriptions, folder) if folder else ""
+        sub = freshrss_feed(subscriptions, feed) if feed else None
+        if sub and real and real not in [c.get("label", "") for c in sub.get("categories", [])]:
+            raise Unavailable(f'Feed "{sub.get("title", "")}" is not in folder "{real}".')
+        if sub:
+            stream = FRESHRSS + "/reader/api/0/stream/contents/" + sub["id"]
+        elif real:
+            stream = FRESHRSS + "/reader/api/0/stream/contents/user/-/label/" + quote(real, safe="")
+    topic = topic.casefold()
+    cont, items, scanned = continuation or None, [], 0
+    while scanned < RSS_SCAN:
+        params = {"n": RSS_BATCH, "output": "json"}
+        if not include_read:
+            params["xt"] = "user/-/state/com.google/read"
+        if cont:
+            params["c"] = cont
+        data = await fetch("GET", stream, headers=headers, params=params, limit=RSS_STREAM_LIMIT)
+        batch = json.loads(data).get("items", [])
+        if not batch:
+            return {"articles": items, "truncated": False, "continuation": None}
+        for index, x in enumerate(batch):
+            scanned += 1
+            cont = freshrss_continuation(x)
+            read = any(c.endswith("/state/com.google/read") for c in x.get("categories", []))
+            if read and not include_read:
+                continue
+            body = (x.get("summary") or x.get("content") or {}).get("content", "")
+            text = " ".join(unescape(re.sub("<[^>]*>", " ", body)).split())
+            title = x.get("title", "")[:300]
+            source = x.get("origin", {}).get("title", "")
+            if topic and topic not in (title + " " + text + " " + source).casefold():
+                continue
+            link = next((a["href"] for a in x.get("alternate", [])
+                         if a.get("href", "").startswith(("https://", "http://"))), None)
+            items.append({"title": title, "published": x.get("published"), "url": link,
+                          "source": source, "excerpt": text[:1500], "read": read})
+            if len(items) == limit:
+                break
+        ended = len(batch) < RSS_BATCH and (len(items) < limit or index == len(batch) - 1)
+        if ended:
+            return {"articles": items, "truncated": False, "continuation": None}
         if len(items) == limit:
-            return {"articles": items, "truncated": True}
-        link = next((a["href"] for a in x.get("alternate", [])
-                     if a.get("href", "").startswith(("https://", "http://"))), None)
-        items.append({"title": title, "published": x.get("published"), "url": link,
-                      "source": x.get("origin", {}).get("title", ""), "excerpt": text[:1500]})
-    return {"articles": items, "truncated": False}
+            return {"articles": items, "truncated": True, "continuation": cont}
+    return {"articles": items, "truncated": True, "continuation": cont}
 
 
 async def photos(cfg, start, end, city, country, limit, query=""):

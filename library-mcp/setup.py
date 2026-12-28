@@ -18,7 +18,7 @@ FILE = DIRECTORY / "library.json"
 SERVICES = {
     "nextcloud": ("Nextcloud", "Browse, read and view files", 3),
     "paperless": ("Paperless", "Search, read OCR text and view document pages", 3),
-    "freshrss": ("FreshRSS", "Read recent unread articles", 1),
+    "freshrss": ("FreshRSS", "List feeds and find articles by topic, folder or feed", 2),
     "youtube": ("YouTube transcripts", "Fetch public captions", 1),
     "immich": ("Immich", "Search photos and view previews", 2),
 }
