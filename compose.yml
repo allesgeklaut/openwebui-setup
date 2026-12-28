@@ -439,6 +439,36 @@ services:
       - searxng-valkey-data:/data
     # internal only — no port exposure needed
 
+  # Five independently authenticated, read-only MCP connections. No host port.
+  library-mcp:
+    build: ./library-mcp
+    image: library-mcp:local
+    container_name: library-mcp
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    pids_limit: 96
+    volumes:
+      - type: bind
+        source: /opt/secrets/library-mcp
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8000),2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - default
+      - paperless
+      - freshrss
+      - immich
+
   # Audiobookshelf MCP connector (built from ./audiobookshelf-mcp).
   # Speaks authenticated Streamable HTTP for OpenWebUI only. No published port.
   # Podcast write tools are enabled after user-confirmed read-only verification.
@@ -481,6 +511,15 @@ services:
 
 networks:
   default:
+  paperless:
+    external: true
+    name: paperless_default
+  freshrss:
+    external: true
+    name: freshrss_default
+  immich:
+    external: true
+    name: immich_default
   stacks-shared:
     external: true
   audiobookshelf:

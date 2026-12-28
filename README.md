@@ -173,6 +173,12 @@ The shared MCP server (`/opt/stacks/mcp-searxng`) and trade-sentinel reach this
 instance at `http://searxng:8080` over `stacks-shared`. MCPO exposes that MCP
 server to Open WebUI; its package version is managed in the companion stack.
 
+### Read-only library connectors (`library-mcp/`)
+
+See [setup and checks](library-mcp/README.md) for private Nextcloud,
+Paperless, FreshRSS, YouTube transcript and Immich MCP connections. Configure
+the host secrets directory before starting the `library-mcp` service.
+
 ### Audiobookshelf MCP (`audiobookshelf-mcp/`)
 
 Authenticated Streamable-HTTP MCP connector for Audiobookshelf podcast
