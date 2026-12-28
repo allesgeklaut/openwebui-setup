@@ -8,6 +8,7 @@ updates:
       - dependency-name: "ghcr.io/open-webui/open-webui"
       - dependency-name: "ghcr.io/open-webui/mcpo"
       - dependency-name: "ghcr.io/open-webui/open-terminal"
+      - dependency-name: "apache/tika"
   - package-ecosystem: "npm"
     directory: "/mcpo/npm"
     schedule:
@@ -24,6 +25,14 @@ updates:
       interval: "weekly"
   - package-ecosystem: "docker"
     directory: "/audiobookshelf-mcp"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "uv"
+    directory: "/library-mcp"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/library-mcp"
     schedule:
       interval: "weekly"
   - package-ecosystem: "github-actions"

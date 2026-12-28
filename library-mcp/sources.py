@@ -139,7 +139,6 @@ async def file_text(cfg, path, offset):
             data = await fetch("PUT", "http://tika:9998/tika", content=file_chunks(file),
                                limit=EXTRACTED_LIMIT, timeout=LARGE_TIMEOUT, headers={
                                    "Content-Length": str(size), "Accept": "text/plain",
-                                   "X-Tika-PDFOcrStrategy": "no_ocr",
                                })
     else:
         raise Unavailable("Unsupported file. Choose text, Markdown, CSV, JSON, PDF or an office document.")

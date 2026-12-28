@@ -45,6 +45,9 @@ Use a `read` tool for text (12,000 characters per chunk; continue with
 with a 32 MB extracted-text response limit. Large file
 reads and previews share one slot; the connector has a 180-second call budget
 and a 120-second HTTP read/write inactivity timeout for these operations.
+Tika runs the `-full` image with Tesseract for German and English
+(`../tika/tika-config.json`), so scanned PDFs are OCR'd. A very long scan can
+exceed the call budget; use `nextcloud_view` for selected pages instead.
 The connector keeps its filesystem read-only and buffers large bodies in a
 bounded `/tmp` tmpfs. The Tika parser may impose its own resource/time limits.
 

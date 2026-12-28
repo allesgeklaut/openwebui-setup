@@ -312,9 +312,13 @@ services:
       - /opt/secrets/litellm.key:/run/secrets/litellm.key:ro
 
   tika:
-    image: apache/tika:latest
+    # The -full image adds Tesseract, so scanned PDFs get OCR.
+    image: apache/tika:4.3.0-full
     container_name: open-webui-tika
     restart: unless-stopped
+    command: ["-c", "/tika-config/tika-config.json"]
+    volumes:
+      - ./tika:/tika-config:ro
     # internal only, no port exposed
 
   mcpo:
