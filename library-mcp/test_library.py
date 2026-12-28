@@ -380,10 +380,26 @@ async def test_rss_name_errors(cfg, monkeypatch):
         ({"folder": "deep/dives"}, 'Folder "Deep/Dives" cannot be addressed'),
         ({"feed": "now"}, "Ambiguous feed. Matches: Gaming Now, Morning Now"),
         ({"feed": "zzz"}, "Unknown feed. Feeds: Tech Daily, Gaming Now, Morning Now, Cooking, Café Review, Deep Dive"),
-        ({"folder": "News", "feed": "cooking"}, 'Feed "Cooking" is not in folder "News".'),
+        ({"folder": "News", "feed": "cooking"}, "Unknown feed. Feeds: Tech Daily, Gaming Now, Morning Now"),
     ]:
         with pytest.raises(sources.Unavailable, match=re.escape(message)):
             await sources.articles(cfg["freshrss"], "", 5, **kwargs)
+
+
+@pytest.mark.parametrize("feed", ["daily", "dai"])
+async def test_rss_folder_narrows_feed_match(cfg, monkeypatch, feed):
+    subs = {"subscriptions": [{"id": "feed/1", "title": "Daily", "categories": [{"label": "Other"}]},
+                              {"id": "feed/2", "title": "News Daily", "categories": [{"label": "News"}]}]}
+
+    async def backend(method, url, **kwargs):
+        if method == "POST":
+            return b"Auth=example\n"
+        return json.dumps(subs if url.endswith("/subscription/list") else {"items": []}).encode()
+
+    fetch = AsyncMock(side_effect=backend)
+    monkeypatch.setattr(sources, "fetch", fetch)
+    await sources.articles(cfg["freshrss"], "", 5, folder="News", feed=feed)
+    assert fetch.await_args.args[1].endswith("/stream/contents/feed/2")
 
 
 async def test_rss_name_list_is_capped(cfg, monkeypatch):

@@ -386,9 +386,10 @@ async def articles(cfg, topic, limit, folder="", feed="", include_read=False, co
     if folder or feed:
         subscriptions = await freshrss_subscriptions(headers)
         real = freshrss_folder(subscriptions, folder) if folder else ""
+        if real:
+            subscriptions = [s for s in subscriptions
+                             if real in [c.get("label", "") for c in s.get("categories", [])]]
         sub = freshrss_feed(subscriptions, feed) if feed else None
-        if sub and real and real not in [c.get("label", "") for c in sub.get("categories", [])]:
-            raise Unavailable(f'Feed "{sub.get("title", "")}" is not in folder "{real}".')
         if sub:
             stream = FRESHRSS + "/reader/api/0/stream/contents/" + sub["id"]
         elif real:
