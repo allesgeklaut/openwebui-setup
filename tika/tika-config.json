@@ -1,0 +1,4 @@
+{
+  "engines": { "tesseract": { "tesseract-ocr-parser": { "language": "deu+eng" } } },
+  "text-recognizers": [ { "engine": "tesseract" } ]
+}
