@@ -33,6 +33,7 @@ EXTRACTED_LIMIT = 32_000_000
 JPEG_PIXELS = 100_000_000
 OTHER_IMAGE_PIXELS = 40_000_000
 Image.MAX_IMAGE_PIXELS = JPEG_PIXELS
+DOCUMENT_SIDE = 1280  # longest side of page views; larger is very slow for CPU image encoders
 RENDER_TIMEOUT = 60
 LARGE_TIMEOUT = httpx.Timeout(120, connect=10, pool=10)
 PAPERLESS = "http://paperless-webserver-1:8000/api/documents/"
@@ -247,7 +248,7 @@ def render_pages(path, first, count, is_pdf):
         if first != 1:
             raise Unavailable("Image previews only have page 1.")
         total = end = 1
-        images = [render_image(path, 1600)]
+        images = [render_image(path, DOCUMENT_SIDE)]
     return {"page": first, "pages": len(images), "page_count": total,
             "next_page": end + 1 if end < total else None}, images
 
@@ -257,7 +258,7 @@ def render_pdf_page(doc, index):
         width, height = pdf_page.get_size()
         if not all(math.isfinite(side) and 0 < side <= 14_400 for side in (width, height)):
             raise Unavailable("PDF page dimensions are outside the supported range.")
-        with closing(pdf_page.render(scale=1600 / max(width, height),
+        with closing(pdf_page.render(scale=DOCUMENT_SIDE / max(width, height),
                                      fill_color=(255, 255, 255, 255))) as bitmap:
             with bitmap.to_pil() as image:
                 return jpeg(image)

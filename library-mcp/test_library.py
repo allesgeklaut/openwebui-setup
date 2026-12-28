@@ -546,7 +546,7 @@ async def test_view_pdf_pagination_and_image_via_mcp(client, cfg, monkeypatch):
         assert json.loads(meta["text"]) == {**args, "page": 1, "pages": 4, "page_count": 5, "next_page": 5}
         assert len(images) == 4
         with jpeg_block(images[0]) as image:
-            assert image.height == 1600
+            assert image.height == 1280
         end = await tool_call(client, cfg, name, name + "_view", page=5, pages=4, **args)
         assert json.loads(end["content"][0]["text"])["next_page"] is None
         assert len(end["content"]) == 2
@@ -559,7 +559,7 @@ async def test_view_pdf_pagination_and_image_via_mcp(client, cfg, monkeypatch):
         meta, image_block = result["content"]
         assert json.loads(meta["text"])["page_count"] == 1
         with jpeg_block(image_block) as image:
-            assert image.width == 1600 and image.getpixel((0, 0)) == (255, 255, 255)
+            assert image.width == 1280 and image.getpixel((0, 0)) == (255, 255, 255)
 
 
 async def test_immich_view_via_mcp(client, cfg, monkeypatch):

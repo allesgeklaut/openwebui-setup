@@ -63,7 +63,7 @@ bounded `/tmp` tmpfs. The Tika parser may impose its own resource/time limits.
 Use a `view` tool when the model needs pixels. PDF tools render up to four pages
 at a time, starting at page 1; continue with `next_page`. Paperless previews
 may be PDFs or images. Document views output JPEGs with a longest side of about
-1600 px, and Immich previews use up to 1024 px. Each render runs in a worker
+1280 px, and Immich previews use up to 1024 px. Each render runs in a worker
 process with a 60-second timeout. The worker is killed if the render times out
 or is cancelled. The decoding limit is 100 megapixels for JPEG/MPO and
 40 megapixels for other raster formats. Only the first frame of an image is
