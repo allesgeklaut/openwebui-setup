@@ -16,11 +16,11 @@ SECRETS = Path("/opt/secrets")
 DIRECTORY = SECRETS / "library-mcp"
 FILE = DIRECTORY / "library.json"
 SERVICES = {
-    "nextcloud": ("Nextcloud", "Browse, find and read files", 2),
-    "paperless": ("Paperless", "Search documents and read OCR text", 2),
+    "nextcloud": ("Nextcloud", "Browse, read and view files", 3),
+    "paperless": ("Paperless", "Search, read OCR text and view document pages", 3),
     "freshrss": ("FreshRSS", "Read recent unread articles", 1),
     "youtube": ("YouTube transcripts", "Fetch public captions", 1),
-    "immich": ("Immich", "Find photo links by date and place", 1),
+    "immich": ("Immich", "Search photos and view previews", 2),
 }
 
 # Deliberately exclude application login passwords, database credentials,
@@ -130,6 +130,8 @@ def credentials(name):
         label = "Nextcloud app password" if name == "nextcloud" else "FreshRSS API password"
         cfg["password"] = local_secret(name, label)
     if name in ("paperless", "immich"):
+        if name == "immich":
+            print("Immich key permissions: asset.read for search, asset.view for previews.")
         cfg["token"] = local_secret(name, SERVICES[name][0] + " API token")
     return cfg
 

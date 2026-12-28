@@ -28,17 +28,34 @@ restart the container after credential changes.
 
 | Name | Credentials and scope | Read operations |
 |---|---|---|
-| `nextcloud` | Reachable HTTPS base URL, user ID and app password. Prefer a dedicated account with read-only shares. | List folders, search filenames and extract selected text, PDF or office files up to 12 MB. Binary documents go to the existing internal Tika service. |
-| `paperless` | Browser base URL for links, API token for an account with document view permission. | Search titles and OCR text, then read a selected document by ID. |
+| `nextcloud` | Reachable HTTPS base URL, user ID and app password. Prefer a dedicated account with read-only shares. | List folders, search filenames, read TXT/MD/CSV/JSON up to 10 MB or PDF/office files up to 100 MB. View PDF pages or JPEG, PNG, WebP, GIF, BMP and TIFF images up to 50 MB. |
+| `paperless` | Browser base URL for links, API token for an account with document view permission. | Search indexed titles and OCR text, filter by exact case-insensitive correspondent/tag/type or inclusive creation dates, read OCR text, or view preview pages by ID. Search and read include download links; log in to Paperless in the browser to use them. The default download serves the archive if available; the original link always requests the original. |
 | `freshrss` | Username and separate API password from the FreshRSS profile. Enable API access. | Filter the newest 50 unread entries without marking them read. |
 | `youtube` | No sign-in. | Fetch existing public captions by video URL or ID. Captions may be absent or blocked by YouTube. |
-| `immich` | Browser base URL for links and a key restricted to `asset.read`. | Immich v4 metadata search by UTC dates and exact city/country. Returns links without GPS coordinates or image data. |
+| `immich` | Browser base URL for links and a key with `asset.read` for search and `asset.view` for previews. | Immich v4 search by UTC dates and exact city/country, optionally with a semantic query when Immich smart search is enabled. Returns photo IDs and links. View JPEG previews for up to six IDs at a time. No originals or GPS data. |
 
 Use the application root URLs without an API suffix. Paperless, FreshRSS and
 Immich queries use their local Docker networks. Nextcloud must be reachable
 without a browser login challenge or redirects. The connector uses WebDAV
 authentication. It cannot narrow the source account's privileges outside the
 tools, so grant only the needed files and permissions.
+
+Use a `read` tool for text (12,000 characters per chunk; continue with
+`next_offset`). Nextcloud sends binary documents to the internal Tika service
+with a 32 MB extracted-text response limit. Large file
+reads and previews share one slot; the connector has a 180-second call budget
+and a 120-second HTTP read/write inactivity timeout for these operations.
+The connector keeps its filesystem read-only and buffers large bodies in a
+bounded `/tmp` tmpfs. The Tika parser may impose its own resource/time limits.
+
+Use a `view` tool when the model needs pixels. PDF tools render up to four pages
+at a time, starting at page 1; continue with `next_page`. Paperless previews
+may be PDFs or images. Document views output JPEGs with a longest side of about
+1600 px, and Immich previews use 1024 px. Raster images above 100 megapixels are
+rejected. Only the first frame of an image is shown. JPEG previews are
+orientation-corrected and omit source metadata, including EXIF/GPS. In Open
+WebUI, use the direct MCP connection with a tool-capable, vision-capable model
+and native function calling, with the model's Vision capability enabled.
 
 ## Register and test
 
@@ -53,12 +70,18 @@ an existing Open WebUI admin bearer with access to the users and connectors rout
 It checks for exactly one administrator, verifies discovery before saving,
 preserves other connectors and grants only the administrator read access.
 Avoid concurrent admin edits. No model is opted in automatically.
+Existing connections discover new tools automatically on subsequent requests
+after updating the connector. If a function name filter is configured, allow
+the new names there.
 
 In a new chat, select each connector separately and test a lookup. Check an
-actual document and photo link as well as a search result. `check.py` tests
-one lookup per source without printing private content. It does not open a
-private document or validate link destinations. Untrusted content in files,
-feeds and transcripts may contain instructions; treat it as data.
+actual document and photo link as well as a search result. `check.py` tests a
+lookup per source and opens one preview per visual source if a match is
+available. It reports status without printing private content or validating
+link destinations. If there is no suitable Nextcloud file in the first
+root listing, pass `--nextcloud-path` with the relative path of a test image or
+PDF. Untrusted content in files, feeds and transcripts may contain
+instructions; treat it as data.
 
 To disable, turn off the corresponding connector in Admin Settings. To remove
 the service, remove the five connections, stop `library-mcp` and revoke the

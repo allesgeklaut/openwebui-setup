@@ -1,34 +1,71 @@
 """Narrow read operations. Only operator configuration supplies backend addresses."""
 import json
+import math
 import re
+from contextlib import closing
 from datetime import timedelta
 from html import unescape
+from io import BytesIO
+from pathlib import PurePosixPath
+from tempfile import TemporaryFile
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from uuid import UUID
 from xml.sax.saxutils import escape
 
 import httpx
+import pypdfium2 as pdfium
 import requests
+from anyio import to_thread
 from defusedxml.ElementTree import fromstring
+from PIL import Image, ImageOps, UnidentifiedImageError
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import NoTranscriptFound, TranscriptsDisabled
+
+TEXT_TYPES = {".txt", ".md", ".csv", ".json"}
+DOCUMENT_TYPES = {".pdf", ".docx", ".odt", ".xlsx", ".pptx", ".rtf"}
+IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF")
+TEXT_LIMIT = 10_000_000
+DOCUMENT_LIMIT = 100_000_000
+IMAGE_LIMIT = 50_000_000
+EXTRACTED_LIMIT = 32_000_000
+# Pillow checks dimensions during open; also enforce this on its warning path.
+Image.MAX_IMAGE_PIXELS = 100_000_000
+LARGE_TIMEOUT = httpx.Timeout(120, connect=10, pool=10)
+PAPERLESS = "http://paperless-webserver-1:8000/api/documents/"
+IMMICH = "http://immich-server:2283/api/"
+IMMICH_VIEW_DENIED = "Immich API key needs the asset.view permission to show photo previews."
 
 
 class Unavailable(Exception):
     """Only fixed, non-sensitive messages may be exposed to the caller."""
 
 
-async def fetch(method, url, *, limit=4_000_000, **kwargs):
-    async with httpx.AsyncClient(timeout=20, trust_env=False, follow_redirects=False) as client:
-        async with client.stream(method, url, **kwargs) as result:
+async def fetch(method, url, *, limit=4_000_000, timeout=20, output=None, forbidden=None, **kwargs):
+    headers = {"Accept-Encoding": "identity", **kwargs.pop("headers", {})}
+    async with httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False) as client:
+        async with client.stream(method, url, headers=headers, **kwargs) as result:
+            if result.status_code == 403 and forbidden:
+                raise Unavailable(forbidden)
             if not result.is_success:
                 raise Unavailable(f"Service returned HTTP {result.status_code}. Check access and URL.")
+            if result.headers.get("content-encoding", "identity").lower() != "identity":
+                raise Unavailable("Service returned unexpected HTTP compression.")
+            too_large = f"Response exceeds the {limit:,}-byte limit."
+            length = result.headers.get("content-length", "")
+            if length.isascii() and length.isdecimal() and int(length) > limit:
+                raise Unavailable(too_large)
             buf = bytearray()
+            size = 0
             async for chunk in result.aiter_bytes(65536):
-                if len(buf) + len(chunk) > limit:
-                    raise Unavailable("Response too large. Narrow the request.")
-                buf.extend(chunk)
-            return bytes(buf)
+                size += len(chunk)
+                if size > limit:
+                    raise Unavailable(too_large)
+                if output is None:
+                    buf.extend(chunk)
+                else:
+                    output.write(chunk)
+            return buf if output is None else size
 
 
 def page(text, offset):
@@ -90,34 +127,152 @@ async def files(cfg, folder, query, limit):
 
 async def file_text(cfg, path, offset):
     url = dav_root(cfg) + dav_path(path)
-    ext = path.rsplit(".", 1)[-1].lower()
-    if ext not in {"txt", "md", "csv", "json", "pdf", "docx", "odt", "xlsx", "pptx", "rtf"}:
+    ext = PurePosixPath(path).suffix.lower()
+    auth = (cfg["user"], cfg["password"])
+    if ext in TEXT_TYPES:
+        data = await fetch("GET", url, auth=auth, limit=TEXT_LIMIT, timeout=LARGE_TIMEOUT)
+    elif ext in DOCUMENT_TYPES:
+        with TemporaryFile() as file:
+            size = await fetch("GET", url, auth=auth, limit=DOCUMENT_LIMIT, timeout=LARGE_TIMEOUT, output=file)
+            file.seek(0)
+            # Tika's PUT extracts text from its request body; it never writes to Nextcloud.
+            data = await fetch("PUT", "http://tika:9998/tika", content=file_chunks(file),
+                               limit=EXTRACTED_LIMIT, timeout=LARGE_TIMEOUT, headers={
+                                   "Content-Length": str(size), "Accept": "text/plain",
+                                   "X-Tika-PDFOcrStrategy": "no_ocr",
+                               })
+    else:
         raise Unavailable("Unsupported file. Choose text, Markdown, CSV, JSON, PDF or an office document.")
-    data = await fetch("GET", url, auth=(cfg["user"], cfg["password"]), limit=12_000_000)
-    if ext not in {"txt", "md", "csv", "json"}:
-        # Tika's PUT extracts text from the request body; it never writes to Nextcloud.
-        data = await fetch("PUT", "http://tika:9998/tika", content=data,
-                           headers={"Accept": "text/plain", "X-Tika-PDFOcrStrategy": "no_ocr"})
+    return await to_thread.run_sync(text_page, data, offset)
+
+
+async def file_chunks(file):
+    while chunk := file.read(65536):
+        yield chunk
+
+
+def text_page(data, offset):
     return page(data.decode("utf-8-sig", errors="replace").strip(), offset)
 
 
-async def documents(cfg, query, limit):
-    data = await fetch("GET", "http://paperless-webserver-1:8000/api/documents/",
-                       headers={"Authorization": "Token " + cfg["token"]},
-                       params={"query": query, "page_size": limit, "fields": "id,title,created"})
+async def documents(cfg, query, limit, correspondent="", tag="", document_type="",
+                    created_from=None, created_to=None):
+    criteria = {key: value.strip() for key, value in {
+        "query": query, "correspondent__name__iexact": correspondent,
+        "tags__name__iexact": tag, "document_type__name__iexact": document_type,
+    }.items() if value.strip()}
+    if created_from and created_to and created_from > created_to:
+        raise Unavailable("created_from must be on or before created_to.")
+    if created_from:
+        criteria["created__gte"] = created_from.isoformat()
+    if created_to:
+        criteria["created__lte"] = created_to.isoformat()
+    if not criteria:
+        raise Unavailable("Provide a search query or at least one Paperless filter.")
+    data = await fetch("GET", PAPERLESS, headers={"Authorization": "Token " + cfg["token"]},
+                       params={**criteria, "page_size": limit, "fields": "id,title,created"})
     return {"documents": [document_meta(cfg, d) for d in json.loads(data)["results"][:limit]]}
 
 
 def document_meta(cfg, doc):
-    return {"id": int(doc["id"]), "title": doc["title"][:300], "created": doc["created"],
-            "url": f'{cfg["url"]}/documents/{int(doc["id"])}/details'}
+    doc_id = int(doc["id"])
+    download = f'{cfg["url"]}/api/documents/{doc_id}/download/'
+    return {"id": doc_id, "title": doc["title"][:300], "created": doc["created"],
+            "url": f'{cfg["url"]}/documents/{doc_id}/details',
+            "download_url": download, "original_download_url": download + "?original=true"}
 
 
 async def document(cfg, doc_id, offset):
-    data = await fetch("GET", f"http://paperless-webserver-1:8000/api/documents/{doc_id}/",
+    data = await fetch("GET", f"{PAPERLESS}{doc_id}/",
                        headers={"Authorization": "Token " + cfg["token"]})
     doc = json.loads(data)
     return {**document_meta(cfg, doc), **page(doc.get("content") or "", offset)}
+
+
+async def nextcloud_view(cfg, path, first, count):
+    url = dav_root(cfg) + dav_path(path)
+    ext = PurePosixPath(path).suffix.lower()
+    if ext != ".pdf" and ext not in IMAGE_TYPES:
+        raise Unavailable("Choose a PDF or a JPEG, PNG, WebP, GIF, BMP or TIFF image.")
+    with TemporaryFile() as file:
+        await fetch("GET", url, auth=(cfg["user"], cfg["password"]), output=file,
+                    limit=DOCUMENT_LIMIT if ext == ".pdf" else IMAGE_LIMIT, timeout=LARGE_TIMEOUT)
+        metadata, images = await to_thread.run_sync(render_pages, file, first, count, ext == ".pdf")
+    return {"path": path, **metadata}, images
+
+
+async def paperless_view(cfg, doc_id, first, count):
+    with TemporaryFile() as file:
+        await fetch("GET", f"{PAPERLESS}{doc_id}/preview/", output=file,
+                    headers={"Authorization": "Token " + cfg["token"]},
+                    limit=DOCUMENT_LIMIT, timeout=LARGE_TIMEOUT)
+        file.seek(0)
+        is_pdf = b"%PDF-" in file.read(1024)
+        metadata, images = await to_thread.run_sync(render_pages, file, first, count, is_pdf)
+    return {"document_id": doc_id, **metadata}, images
+
+
+def render_pages(file, first, count, is_pdf):
+    file.seek(0)
+    if is_pdf:
+        # All view calls share one gate, including while PDFium is running.
+        try:
+            with pdfium.PdfDocument(file) as doc:
+                total = len(doc)
+                if first > total:
+                    raise Unavailable("Page is past the end of the document.")
+                end = min(first + count - 1, total)
+                images = [render_pdf_page(doc, i) for i in range(first - 1, end)]
+        except pdfium.PdfiumError:
+            raise Unavailable("Could not render the PDF. It may be damaged or password-protected.") from None
+    else:
+        if first != 1:
+            raise Unavailable("Image previews only have page 1.")
+        total = end = 1
+        images = [render_image(file, 1600)]
+    return {"page": first, "pages": len(images), "page_count": total,
+            "next_page": end + 1 if end < total else None}, images
+
+
+def render_pdf_page(doc, index):
+    with closing(doc[index]) as pdf_page:
+        width, height = pdf_page.get_size()
+        if not all(math.isfinite(side) and 0 < side <= 14_400 for side in (width, height)):
+            raise Unavailable("PDF page dimensions are outside the supported range.")
+        with closing(pdf_page.render(scale=1600 / max(width, height),
+                                     fill_color=(255, 255, 255, 255))) as bitmap:
+            with bitmap.to_pil() as image:
+                return jpeg(image)
+
+
+def render_image(file, longest):
+    try:
+        with Image.open(file, formats=IMAGE_FORMATS) as image:
+            if image.width * image.height > Image.MAX_IMAGE_PIXELS:
+                raise Unavailable("Image exceeds the 100-megapixel decoding limit.")
+            image.thumbnail((longest, longest), Image.Resampling.LANCZOS)
+            ImageOps.exif_transpose(image, in_place=True)
+            return jpeg(image)
+    except Image.DecompressionBombError:
+        raise Unavailable("Image exceeds the 100-megapixel decoding limit.") from None
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise Unavailable("Could not decode a supported image.") from None
+
+
+def jpeg(image):
+    if image.has_transparency_data:
+        with image.convert("RGBA") as rgba, Image.new("RGB", image.size, "white") as rgb:
+            with rgba.getchannel("A") as alpha:
+                rgb.paste(rgba, mask=alpha)
+            return encode_jpeg(rgb)
+    with image.convert("RGB") as rgb:
+        return encode_jpeg(rgb)
+
+
+def encode_jpeg(image):
+    with BytesIO() as data:
+        image.save(data, format="JPEG", quality=82)
+        return data.getvalue()
 
 
 async def unread(cfg, topic, limit):
@@ -148,30 +303,47 @@ async def unread(cfg, topic, limit):
     return {"articles": items}
 
 
-async def photos(cfg, start, end, city, country, limit):
+async def photos(cfg, start, end, city, country, limit, query=""):
     filters = {"type": {"eq": "IMAGE"}}
     if start and end and start > end:
         raise Unavailable("Start must precede end.")
-    if start or end:
-        times = {}
-        if start:
-            times["gte"] = start.isoformat() + "T00:00:00Z"
-        if end:
-            times["lt"] = (end + timedelta(days=1)).isoformat() + "T00:00:00Z"
+    times = {}
+    if start:
+        times["gte"] = start.isoformat() + "T00:00:00Z"
+    if end and end != end.max:
+        times["lt"] = (end + timedelta(days=1)).isoformat() + "T00:00:00Z"
+    if times:
         filters["takenAt"] = times
     for name, value in (("city", city), ("country", country)):
         if value:
             filters[name] = {"eq": value}
-    data = await fetch("POST", "http://immich-server:2283/api/search/metadata",
-                       headers={"x-api-key": cfg["token"]},
-                       json={"size": limit, "filter": filters, "withExif": True})
+    params = {"size": limit, "filter": filters, "withExif": True}
+    query = query.strip()
+    if query:
+        params["query"] = query
+    operation = "smart" if query else "metadata"
+    data = await fetch("POST", f"{IMMICH}search/{operation}",
+                       headers={"x-api-key": cfg["token"]}, json=params)
     matches = []
     for item in json.loads(data)["assets"]["items"][:limit]:
         exif = item.get("exifInfo") or {}
-        matches.append({"url": cfg["url"] + "/photos/" + str(UUID(item["id"])),
+        ident = str(UUID(item["id"]))
+        matches.append({"id": ident, "url": cfg["url"] + "/photos/" + ident,
                         "taken": item.get("fileCreatedAt"), "city": exif.get("city"),
                         "country": exif.get("country")})
     return {"photos": matches}
+
+
+async def immich_view(cfg, photo_ids):
+    images = []
+    for ident in photo_ids:
+        with TemporaryFile() as file:
+            await fetch("GET", f"{IMMICH}assets/{ident}/thumbnail",
+                        headers={"x-api-key": cfg["token"]}, params={"size": "preview"},
+                        output=file, limit=16_000_000, timeout=LARGE_TIMEOUT, forbidden=IMMICH_VIEW_DENIED)
+            file.seek(0)
+            images.append(await to_thread.run_sync(render_image, file, 1024))
+    return {"photo_ids": [str(ident) for ident in photo_ids]}, images
 
 
 def video_id(value):

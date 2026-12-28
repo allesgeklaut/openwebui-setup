@@ -3,9 +3,12 @@ name = "library-mcp"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
+    "anyio==4.16.0",
     "defusedxml==0.7.1",
     "httpx==0.28.1",
     "mcp==1.30.0",
+    "pillow==13.0.0",
+    "pypdfium2==5.16.1",
     "youtube-transcript-api==1.2.6",
 ]
 

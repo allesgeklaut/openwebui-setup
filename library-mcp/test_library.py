@@ -1,9 +1,14 @@
+import asyncio
+import base64
 import json
 from datetime import date
+from io import BytesIO
 from unittest.mock import AsyncMock
 
 import httpx
+import pypdfium2 as pdfium
 import pytest
+from PIL import Image
 
 import server
 import setup
@@ -84,7 +89,17 @@ async def test_nextcloud(cfg, monkeypatch):
     <d:response><d:href>/remote.php/dav/files/reader/In/A%26B.pdf</d:href></d:response>
     <d:response><d:href>/remote.php/dav/files/other/private</d:href></d:response>
     </d:multistatus>"""
-    fetch = AsyncMock(side_effect=[dav, dav, b"PDF data", b"a" * 12001])
+    async def backend(method, url, **kwargs):
+        if method in {"SEARCH", "PROPFIND"}:
+            return dav
+        if method == "GET":
+            kwargs["output"].write(b"PDF data")
+            return 8
+        assert b"".join([chunk async for chunk in kwargs["content"]]) == b"PDF data"
+        assert kwargs["headers"]["Content-Length"] == "8"
+        return b"a" * 12001
+
+    fetch = AsyncMock(side_effect=backend)
     monkeypatch.setattr(sources, "fetch", fetch)
     nc = cfg["nextcloud"]
     for query in ("", "A&B"):
@@ -96,6 +111,85 @@ async def test_nextcloud(cfg, monkeypatch):
     assert [c.args[0] for c in fetch.await_args_list] == ["PROPFIND", "SEARCH", "GET", "PUT"]
     assert fetch.await_args.args[1] == "http://tika:9998/tika"
     assert "auth" not in fetch.await_args.kwargs
+    assert fetch.await_args_list[2].kwargs["limit"] == 100_000_000
+    assert fetch.await_args.kwargs["limit"] == 32_000_000
+
+
+async def test_text_limit(cfg, monkeypatch):
+    fetch = AsyncMock(return_value=b"a" * 12005)
+    monkeypatch.setattr(sources, "fetch", fetch)
+    assert await sources.file_text(cfg["nextcloud"], "report.CSV", 0) == {
+        "text": "a" * 12000, "next_offset": 12000,
+    }
+    assert fetch.await_args.kwargs["limit"] == 10_000_000
+    with pytest.raises(sources.Unavailable, match="Unsupported file"):
+        await sources.file_text(cfg["nextcloud"], "photo.png", 0)
+    fetch.assert_awaited_once()
+
+
+class Chunks(httpx.AsyncByteStream):
+    def __init__(self, size):
+        self.size = size
+
+    async def __aiter__(self):
+        block = b"a" * 65536
+        for _ in range(self.size // len(block)):
+            yield block
+        yield block[:self.size % len(block)]
+
+
+def backend_transport(monkeypatch, handler):
+    # Unlike MockTransport, this leaves streaming upload bodies unread for the handler.
+    class Transport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            return await handler(request)
+
+    client_class = httpx.AsyncClient
+    monkeypatch.setattr(sources.httpx, "AsyncClient",
+                        lambda **kwargs: client_class(transport=Transport(), **kwargs))
+
+
+async def test_full_size_document_and_large_offset(client, cfg, monkeypatch):
+    async def backend(request):
+        if request.method == "GET":
+            return httpx.Response(200, stream=Chunks(100_000_000))
+        assert request.url.host == "tika"
+        assert request.headers["Content-Length"] == "100000000"
+        sent = 0
+        async for chunk in request.stream:
+            assert len(chunk) <= 65536
+            sent += len(chunk)
+        assert sent == 100_000_000
+        return httpx.Response(200, stream=Chunks(5_020_000))
+
+    backend_transport(monkeypatch, backend)
+    result = await tool_call(client, cfg, "nextcloud", "nextcloud_read", path="large.docx", offset=5_000_000)
+    assert json.loads(result["content"][0]["text"]) == {"text": "a" * 12000, "next_offset": 5_012_000}
+
+
+@pytest.mark.parametrize("ext,limit", [("txt", 10_000_000), ("pdf", 100_000_000), ("png", 50_000_000)])
+async def test_nextcloud_rejects_oversize(cfg, monkeypatch, ext, limit):
+    async def backend(request):
+        assert request.method == "GET"
+        return httpx.Response(200, headers={"Content-Length": str(limit + 1)}, stream=Chunks(0))
+
+    backend_transport(monkeypatch, backend)
+    nc = cfg["nextcloud"]
+    with pytest.raises(sources.Unavailable, match=f"{limit:,}-byte limit"):
+        if ext == "png":
+            await sources.nextcloud_view(nc, f"sample.{ext}", 1, 1)
+        else:
+            await sources.file_text(nc, f"sample.{ext}", 0)
+
+
+async def test_fetch_checks_stream_without_content_length(monkeypatch):
+    async def backend(request):
+        return httpx.Response(200, stream=Chunks(65537))
+
+    backend_transport(monkeypatch, backend)
+    assert len(await sources.fetch("GET", "http://example.test", limit=65537)) == 65537
+    with pytest.raises(sources.Unavailable, match="65,536-byte limit"):
+        await sources.fetch("GET", "http://example.test", limit=65536)
 
 
 async def test_documents(cfg, monkeypatch):
@@ -103,9 +197,34 @@ async def test_documents(cfg, monkeypatch):
     fetch = AsyncMock(side_effect=[json.dumps({"results": [doc]}), json.dumps(doc)])
     monkeypatch.setattr(sources, "fetch", fetch)
     result = await sources.documents(cfg["paperless"], "bill", 1)
-    assert "content" not in result["documents"][0]
-    assert (await sources.document(cfg["paperless"], 27, 0))["text"] == "private text"
+    meta = result["documents"][0]
+    assert "content" not in meta
+    assert meta["download_url"] == "https://cloud.example/api/documents/27/download/"
+    assert meta["original_download_url"] == meta["download_url"] + "?original=true"
+    assert await sources.document(cfg["paperless"], 27, 0) == {
+        **meta, "text": "private text", "next_offset": None,
+    }
     assert all(c.args[0] == "GET" for c in fetch.await_args_list)
+
+
+async def test_document_search_filters(client, cfg, monkeypatch):
+    fetch = AsyncMock(return_value=b'{"results":[]}')
+    monkeypatch.setattr(sources, "fetch", fetch)
+    result = await tool_call(client, cfg, "paperless", "paperless_search", correspondent=" Office ",
+                             tag="Tax", document_type="Letter", created_from="2025-01-01", created_to="2025-01-01")
+    assert json.loads(result["content"][0]["text"]) == {"documents": []}
+    assert fetch.await_args.kwargs["params"] == {
+        "correspondent__name__iexact": "Office", "tags__name__iexact": "Tax",
+        "document_type__name__iexact": "Letter", "created__gte": "2025-01-01", "created__lte": "2025-01-01",
+        "page_size": 10, "fields": "id,title,created",
+    }
+    for args, message in [
+        ({"query": " "}, "at least one Paperless filter"),
+        ({"created_from": "2025-01-02", "created_to": "2025-01-01"}, "on or before"),
+    ]:
+        result = await tool_call(client, cfg, "paperless", "paperless_search", **args)
+        assert message in json.loads(result["content"][0]["text"])["error"]
+    fetch.assert_awaited_once()
 
 
 async def test_rss(cfg, monkeypatch):
@@ -120,16 +239,155 @@ async def test_rss(cfg, monkeypatch):
     assert fetch.await_args.kwargs["params"]["xt"].endswith("/read")
 
 
-async def test_photo_scope(cfg, monkeypatch):
+@pytest.mark.parametrize("query,operation", [("", "metadata"), (" red barn ", "smart")])
+async def test_photo_scope(cfg, monkeypatch, query, operation):
     item = {"id": "85151b8d-4ed7-44cd-a59b-d7d438d64aab", "exifInfo": {"latitude": 1, "city": "Linz"}}
     fetch = AsyncMock(return_value=json.dumps({"assets": {"items": [item]}}))
     monkeypatch.setattr(sources, "fetch", fetch)
-    result = await sources.photos(cfg["immich"], date(2026, 1, 1), date(2026, 1, 2), "Linz", "", 4)
-    assert "latitude" not in str(result) and "/photos/" in str(result)
-    assert fetch.await_args.args[1].endswith("/api/search/metadata")
-    filters = fetch.await_args.kwargs["json"]["filter"]
-    assert filters["takenAt"]["lt"] == "2026-01-03T00:00:00Z"
-    assert filters["city"] == {"eq": "Linz"}
+    result = await sources.photos(cfg["immich"], date(2026, 1, 1), date(2026, 1, 2), "Linz", "Austria", 4, query)
+    assert result["photos"] == [{"id": item["id"], "url": "https://cloud.example/photos/" + item["id"],
+                                 "taken": None, "city": "Linz", "country": None}]
+    assert fetch.await_args.args == ("POST", f"http://immich-server:2283/api/search/{operation}")
+    request = fetch.await_args.kwargs["json"]
+    assert request["filter"] == {"type": {"eq": "IMAGE"}, "city": {"eq": "Linz"}, "country": {"eq": "Austria"},
+                                 "takenAt": {"gte": "2026-01-01T00:00:00Z", "lt": "2026-01-03T00:00:00Z"}}
+    assert request["withExif"] is True
+    assert request.get("query", "") == query.strip()
+
+
+async def tool_call(client, cfg, name, tool, **args):
+    response = await client.post(f"/{name}/mcp", headers={"Authorization": "Bearer " + cfg[name]["bearer"],
+                                                         "MCP-Protocol-Version": "2025-06-18"},
+                                 json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                       "params": {"name": tool, "arguments": args}})
+    assert response.status_code == 200
+    return response.json()["result"]
+
+
+def image_bytes(color, size, format, orientation=None):
+    with Image.new("RGBA" if format == "PNG" else "RGB", size, color) as image, BytesIO() as data:
+        exif = image.getexif()
+        if orientation:
+            exif[274] = orientation
+        image.save(data, format=format, exif=exif)
+        return data.getvalue()
+
+
+def jpeg_block(block):
+    assert block["type"] == "image" and block["mimeType"] == "image/jpeg"
+    image = Image.open(BytesIO(base64.b64decode(block["data"], validate=True)))
+    assert image.format == "JPEG" and not image.getexif()
+    return image
+
+
+async def test_view_pdf_pagination_and_image_via_mcp(client, cfg, monkeypatch):
+    with pdfium.PdfDocument.new() as pdf, BytesIO() as data:
+        for _ in range(5):
+            pdf.new_page(200, 300).close()
+        pdf.save(data)
+        pdf_bytes = data.getvalue()
+    png = image_bytes((255, 0, 0, 0), (1800, 600), "PNG")
+
+    async def backend(request):
+        if request.url.path.endswith("/preview/"):
+            assert request.headers["Authorization"] == "Token example"
+            body = png if "/28/" in request.url.path else pdf_bytes
+        else:
+            body = pdf_bytes if request.url.path.endswith(".pdf") else png
+        return httpx.Response(200, content=body)
+
+    backend_transport(monkeypatch, backend)
+    for name, args in [("nextcloud", {"path": "five.pdf"}), ("paperless", {"document_id": 27})]:
+        result = await tool_call(client, cfg, name, name + "_view", pages=4, **args)
+        assert "structuredContent" not in result
+        meta, *images = result["content"]
+        assert meta["type"] == "text"
+        assert json.loads(meta["text"]) == {**args, "page": 1, "pages": 4, "page_count": 5, "next_page": 5}
+        assert len(images) == 4
+        with jpeg_block(images[0]) as image:
+            assert image.height == 1600
+        end = await tool_call(client, cfg, name, name + "_view", page=5, pages=4, **args)
+        assert json.loads(end["content"][0]["text"])["next_page"] is None
+        assert len(end["content"]) == 2
+        invalid = await tool_call(client, cfg, name, name + "_view", pages=5, **args)
+        assert invalid["isError"]
+        invalid = await tool_call(client, cfg, name, name + "_view", page=6, **args)
+        assert "past the end" in invalid["content"][0]["text"]
+    for name, args in [("nextcloud", {"path": "image.png"}), ("paperless", {"document_id": 28})]:
+        result = await tool_call(client, cfg, name, name + "_view", **args)
+        meta, image_block = result["content"]
+        assert json.loads(meta["text"])["page_count"] == 1
+        with jpeg_block(image_block) as image:
+            assert image.width == 1600 and image.getpixel((0, 0)) == (255, 255, 255)
+
+
+async def test_immich_view_via_mcp(client, cfg, monkeypatch):
+    ids = ["85151b8d-4ed7-44cd-a59b-d7d438d64aab", "85151b8d-4ed7-44cd-a59b-d7d438d64aac"]
+    sample = image_bytes("red", (1600, 800), "JPEG", orientation=6)
+    requests = []
+    deny = False
+
+    async def backend(request):
+        assert request.url.params == httpx.QueryParams(size="preview")
+        assert request.headers["x-api-key"] == "example" and request.method == "GET"
+        requests.append(request.url.path)
+        return httpx.Response(403, content=b"private error") if deny else httpx.Response(200, content=sample)
+
+    backend_transport(monkeypatch, backend)
+    for invalid in [[], ["not a uuid"], [ids[0]] * 7]:
+        result = await tool_call(client, cfg, "immich", "immich_view", photo_ids=invalid)
+        assert result["isError"]
+    assert not requests
+    result = await tool_call(client, cfg, "immich", "immich_view", photo_ids=ids)
+    assert "structuredContent" not in result
+    assert requests == [f"/api/assets/{i}/thumbnail" for i in ids]
+    meta, *images = result["content"]
+    assert json.loads(meta["text"]) == {"photo_ids": ids}
+    assert len(images) == 2
+    with jpeg_block(images[0]) as image:
+        assert image.size == (512, 1024)
+    deny = True
+    result = await tool_call(client, cfg, "immich", "immich_view", photo_ids=ids)
+    block, = result["content"]
+    assert json.loads(block["text"]) == {"error": sources.IMMICH_VIEW_DENIED}
+    assert "asset.view" in block["text"] and "private error" not in block["text"]
+
+
+def test_render_guards(monkeypatch):
+    with pdfium.PdfDocument.new() as pdf, BytesIO() as data:
+        pdf.new_page(20_000, 20_000).close()
+        pdf.save(data)
+        with pytest.raises(sources.Unavailable, match="PDF page dimensions"):
+            sources.render_pages(data, 1, 1, True)
+    with pytest.raises(sources.Unavailable, match="damaged or password-protected"):
+        sources.render_pages(BytesIO(b"%PDF-1.6"), 1, 1, True)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 500)
+    with pytest.raises(sources.Unavailable, match="decoding limit"):
+        sources.render_image(BytesIO(image_bytes("blue", (40, 40), "PNG")), 1600)
+
+
+async def test_heavy_calls_share_gate(client, cfg, monkeypatch):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def read(*args):
+        entered.set()
+        await release.wait()
+        return {"text": "done"}
+
+    view = AsyncMock(return_value=({}, []))
+    monkeypatch.setattr(sources, "file_text", read)
+    monkeypatch.setattr(sources, "paperless_view", view)
+    reading = asyncio.create_task(tool_call(client, cfg, "nextcloud", "nextcloud_read", path="doc.pdf"))
+    await entered.wait()
+    viewing = asyncio.create_task(tool_call(client, cfg, "paperless", "paperless_view", document_id=5))
+    try:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(viewing), timeout=0.05)
+        view.assert_not_awaited()
+    finally:
+        release.set()
+        await asyncio.gather(reading, viewing)
+    view.assert_awaited_once()
 
 
 def test_video_ids():
