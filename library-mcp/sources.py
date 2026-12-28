@@ -33,7 +33,7 @@ EXTRACTED_LIMIT = 32_000_000
 JPEG_PIXELS = 100_000_000
 OTHER_IMAGE_PIXELS = 40_000_000
 Image.MAX_IMAGE_PIXELS = JPEG_PIXELS
-DOCUMENT_SIDE = 1280  # longest side of page views; larger is very slow for CPU image encoders
+DOCUMENT_SIDE = 1280  # longest side of document views, in pixels; limits how much a vision model has to process
 RENDER_TIMEOUT = 60
 LARGE_TIMEOUT = httpx.Timeout(120, connect=10, pool=10)
 PAPERLESS = "http://paperless-webserver-1:8000/api/documents/"

@@ -115,10 +115,10 @@ def build(config):
 
     @servers["nextcloud"].tool(annotations=READ, structured_output=False)
     async def nextcloud_view(path: FilePath, page: Page = 1, pages: Pages = 1):
-        """See a Nextcloud image (50 MB) or PDF pages (100 MB) as JPEGs. Viewing is slow: to get a
-        document's text, use nextcloud_read. View only for photos, layout, handwriting or diagrams, or when
-        no text can be extracted. PDF pages start at 1; view one page at a time unless the user needs more
-        (up to four), and continue with next_page."""
+        """See a Nextcloud image (50 MB) or PDF pages (100 MB) as JPEGs. For a document's text, use
+        nextcloud_read. Use this for images, or when the page itself matters (layout, tables, handwriting,
+        diagrams) or the extracted text is missing or unclear. PDF pages start at 1; request the pages
+        you need, up to four per call, and continue with next_page."""
         return await view(heavy, sources.nextcloud_view, config["nextcloud"], path, page, pages)
 
     @servers["paperless"].tool(annotations=READ)
@@ -134,15 +134,16 @@ def build(config):
     @servers["paperless"].tool(annotations=READ)
     async def paperless_read(document_id: DocumentId, offset: Offset = 0) -> dict:
         """Read OCR text and get download links by document ID. Continue with next_offset.
-        This is the way to read, summarize or quote a document; it is much faster than viewing pages."""
+        Use this to read, summarize or quote a document. Use paperless_view when the page itself
+        matters or the text is unclear."""
         return await call(sources.document, config["paperless"], document_id, offset)
 
     @servers["paperless"].tool(annotations=READ, structured_output=False)
     async def paperless_view(document_id: DocumentId, page: Page = 1, pages: Pages = 1):
-        """See Paperless preview pages by document ID as JPEGs. Viewing is slow: to get a document's
-        text, use paperless_read. View only for layout, handwriting or diagrams, or when the OCR text is
-        missing or garbled. Pages start at 1; view one page at a time unless the user needs more
-        (up to four), and continue with next_page."""
+        """See Paperless preview pages by document ID as JPEGs. For a document's text, use
+        paperless_read. Use this when the page itself matters (layout, tables, handwriting, signatures,
+        diagrams) or the OCR text is missing or unclear. Pages start at 1; request the pages you need,
+        up to four per call, and continue with next_page."""
         return await view(heavy, sources.paperless_view, config["paperless"], document_id, page, pages)
 
     @servers["freshrss"].tool(annotations=READ)
