@@ -11,7 +11,7 @@
   "inputs": {
    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
    "type": "minimax",
-   "device": "cpu"
+   "device": "default"
   }
  },
  "3": {
@@ -28,7 +28,16 @@
    "width": 0,
    "height": 0,
    "vae": ["3", 0],
-   "images.image_1": ["4", 0]
+   "images.image_1": ["10", 0]
+  }
+ },
+ "10": {
+  "class_type": "ImageScaleToTotalPixels",
+  "inputs": {
+   "image": ["4", 0],
+   "upscale_method": "lanczos",
+   "megapixels": 4.0,
+   "resolution_steps": 32
   }
  },
  "6": {
