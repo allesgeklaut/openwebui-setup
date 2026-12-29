@@ -1,4 +1,15 @@
-# Automatic ComfyUI video delivery
+# Automatic ComfyUI media delivery
+
+## Images (0.2.0)
+
+Open WebUI stores an MCP image on the tool result, which some clients (Conduit)
+do not show. The filter attaches that stored preview to the reply itself, for
+`generate_image`, `edit_image`, `h3_image` and `h3_edit_image`. The preview may
+be reduced (1024 px or less). For the original, ask in chat for the full size:
+`attach_full_size_image` in the [`comfyui_stage` tool](../comfyui-stage/README.md)
+imports the file from the read-only `output/mcp-video/` mount.
+
+## Video
 
 Native global OWUI filter, verified on v0.14.3. It leaves the MCP poster and
 download URLs intact, but automatically imports the MP4 into owned chat storage
@@ -37,13 +48,14 @@ system message. Existing policy and poster bytes are preserved.
 ## Boundaries
 
 - Sources must come from paired, completed `comfyui_generate_video`,
-  `comfyui_generate_video_from_image`, or `comfyui_generate_gif` results in the
+  `comfyui_generate_video_from_image`, `comfyui_generate_gif`, `comfyui_h3_video`
+  or `comfyui_h3_i2v` results in the
   server-side current assistant response. Saved chat ownership is checked before
   exact chat/message-matched live response buffers are read.
 - Incoming model messages, arbitrary URLs/paths, unpaired results, and other
   chats/responses do not authorize file reads.
-- Only production filenames directly under the read-only
-  `/app/backend/comfyui-media` mount are accepted. Symlinks/traversal are rejected;
+- Only production filenames under the read-only `/app/backend/comfyui-media`
+  mount are accepted (LTX in its root, H3 under `h3/`). Symlinks/traversal are rejected;
   each file must have an MP4 signature, at most 32 MiB, four sources per response.
 - Uses native upload/storage, owned file records, chat persistence and
   `chat:message:files` events. Request-local locking/caching and saved source

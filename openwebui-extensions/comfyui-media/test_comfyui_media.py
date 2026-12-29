@@ -83,6 +83,62 @@ class PolicyTests(unittest.TestCase):
                     media.read_video(NAME)
 
 
+IMAGE_URL = "/api/v1/files/00000000-0000-4000-8000-000000000003/content"
+IMAGE_PATH = media.HOST_ROOT + "images/Qwen_image_2.1_turbo_00001_.png"
+
+
+def image_output(name="comfyui_generate_image", url=IMAGE_URL, status="completed"):
+    return [
+        {"type": "function_call", "call_id": "img", "name": name},
+        {"type": "function_call_output", "call_id": "img", "status": status,
+         "files": [{"type": "image", "url": url}], "output": []}]
+
+
+class ImageTests(unittest.IsolatedAsyncioTestCase):
+    def test_previews_come_only_from_completed_comfyui_image_results(self):
+        self.assertEqual(media.image_previews(image_output()), [IMAGE_URL])
+        self.assertEqual(media.image_previews(image_output("comfyui_h3_edit_image") * 2), [IMAGE_URL])
+        for items in [image_output("other_tool"), image_output(status="failed"),
+                      image_output(url="https://host/x.png"), image_output()[1:]]:
+            self.assertEqual(media.image_previews(items), [])
+
+    def test_result_names_come_only_from_completed_comfyui_image_results(self):
+        items = image_output()
+        items[1]["output"] = [{"type": "input_text", "text": "Generated\n- " + IMAGE_PATH}]
+        self.assertEqual(media.image_result_names(items), {IMAGE_PATH[len(media.HOST_ROOT):]})
+        items[0]["name"] = "run_command"
+        self.assertEqual(media.image_result_names(items), set())
+
+    def test_h3_videos_are_recognised(self):
+        for name in ["h3/h3_0123456789_t2v_00001_.mp4", "h3/h3_0123456789_i2v_00001_.mp4"]:
+            self.assertEqual(media.video_sources(output("comfyui_h3_video", name)), [name])
+        self.assertEqual(media.video_sources(output(filename="h3/../x.mp4")), [])
+
+    async def test_full_size_reads_only_png_files_in_the_media_folder(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"data"
+        upload = AsyncMock(return_value=dict(FILE))
+        persist = AsyncMock(return_value=[])
+        names = AsyncMock(return_value=set())
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(media, "MEDIA_ROOT", folder), \
+                patch.object(media, "owned_response", AsyncMock(return_value={"files": []})), \
+                patch.object(media, "upload_media", upload), \
+                patch.object(media, "persist_file", persist), \
+                patch.object(media, "chat_image_names", names):
+            (Path(folder) / "images").mkdir()
+            (Path(folder) / "images" / Path(IMAGE_PATH).name).write_bytes(png)
+            for bad in ["/etc/passwd", media.HOST_ROOT + "../x.png",
+                        media.HOST_ROOT + "images/../../x.png", media.HOST_ROOT + "staged/x.png"]:
+                self.assertIn("Not attached", await media.attach_full_size(bad, USER, META, object()))
+            self.assertIn("not a ComfyUI image result from this chat",
+                          await media.attach_full_size(IMAGE_PATH, USER, META, object()))
+            upload.assert_not_awaited()
+            names.return_value = {IMAGE_PATH[len(media.HOST_ROOT):]}
+            self.assertIn("now attached", await media.attach_full_size(IMAGE_PATH, USER, META, object()))
+        self.assertEqual(upload.await_args.args[4], png)
+        self.assertEqual(persist.await_args.args[3]["type"], "image")
+
+
 class FilterTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.message = {"role": "assistant", "output": output(), "files": []}
@@ -95,7 +151,7 @@ class FilterTests(unittest.IsolatedAsyncioTestCase):
 
         self.persist = AsyncMock(side_effect=persist)
         for name, mock in [("owned_response", self.owned), ("upload_video", self.upload),
-                           ("persist_video", self.persist),
+                           ("persist_file", self.persist),
                            ("read_video", lambda _: b"\x00\x00\x00\x18ftypisom")]:
             p = patch.object(media, name, mock)
             p.start()

@@ -1,7 +1,7 @@
 """
-title: ComfyUI Image Staging
-description: Stage a chat image in ComfyUI's input directory for editing or image-to-video.
-version: 0.1.0
+title: ComfyUI Chat Images
+description: Move images between chat and ComfyUI: stage an upload for editing, or attach a result in full size.
+version: 0.2.0
 required_open_webui_version: 0.13.3
 """
 

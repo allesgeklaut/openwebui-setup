@@ -117,3 +117,11 @@ manages the code, not Open WebUI permissions, activation, per-model
 attachments, or valves.
 
 Keep this package present while the import-based registration is active.
+
+## Full-size results
+
+`attach_full_size_image(path)` attaches the original PNG of a ComfyUI image to
+the current reply. It takes the `/opt/stacks/comfyui/output/mcp-video/...` path
+from the image result and reads only PNG files below `images/` and `h3/` there,
+and only if a ComfyUI image result in the same chat named that file.
+Ask for it in chat ("give me the full size").

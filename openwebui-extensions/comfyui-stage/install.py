@@ -6,11 +6,11 @@ from pathlib import Path
 async def main():
     from open_webui.models.tools import ToolForm, ToolMeta, Tools
     from open_webui.models.users import Users
-    from open_webui.utils.plugin import load_tool_module_by_id, replace_imports
+    from open_webui.utils.plugin import load_tool_module_by_id
     from open_webui.utils.tools import get_tool_specs
 
     tool_id = "comfyui_stage"
-    content = replace_imports(Path(__file__).with_name("tool.py").read_text())
+    content = Path(__file__).with_name("tool.py").read_text()
     instance, frontmatter, module = await load_tool_module_by_id(tool_id, content)
     specs = get_tool_specs(instance)
     meta = ToolMeta(

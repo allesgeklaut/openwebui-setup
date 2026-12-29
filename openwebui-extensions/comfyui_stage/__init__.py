@@ -3,7 +3,9 @@
 The ComfyUI MCP tools take paths inside the ComfyUI host, not chat file IDs.
 This tool resolves the user's attachment with Open WebUI's own ownership
 checks and uploads the bytes through ComfyUI's documented /api/upload/image
-endpoint. No shared mounts, no model-supplied paths, no database writes.
+endpoint. Staging uses no shared mounts, model-supplied paths or database writes.
+The full-size attachment (comfyui_media.attach_full_size) is the exception: it
+reads the media mount, for a path that a ComfyUI result in the same chat named.
 """
 
 import io
@@ -16,6 +18,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from chat_image_retrieval import MAX_PIXELS, owned_context, load_source
+from comfyui_media import attach_full_size
 
 _FORMATS = {
     "PNG": ("image/png", "png"),
@@ -108,6 +111,16 @@ class Tools:
 
     def __init__(self):
         self.valves = self.Valves()
+
+    async def attach_full_size_image(self, path: str, __request__=None, __user__=None,
+                                     __metadata__=None, __event_emitter__=None) -> str:
+        """
+        Attach the original full-resolution file of a ComfyUI image to this reply.
+        Use only when the user asks for the full size or original: the reply that
+        made the image already shows a preview.
+        :param path: The /opt/stacks/comfyui/output/mcp-video/... .png path from that ComfyUI image result.
+        """
+        return await attach_full_size(path, __user__, __metadata__, __request__, __event_emitter__)
 
     async def stage_chat_image(
         self,

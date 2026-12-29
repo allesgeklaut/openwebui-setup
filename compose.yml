@@ -64,7 +64,7 @@ services:
       - /opt/stacks/webui/data:/app/backend/data
       # Mount trusted extensions read-only; registration/activation stays explicit.
       - ./openwebui-extensions:/app/backend/extensions:ro
-      # ComfyUI delivery adapter can import only production MP4 outputs.
+      # ComfyUI delivery: the add-on imports production MP4s and, on request, full-size PNGs.
       - /opt/stacks/comfyui/output/mcp-video:/app/backend/comfyui-media:ro
       # Single source of truth for the LiteLLM API key — /opt/secrets/litellm.key.
       # Injected as OPENAI_API_KEY by the shared entrypoint wrapper, so the key
