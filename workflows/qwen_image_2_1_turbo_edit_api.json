@@ -98,12 +98,13 @@
       "title": "Text Encode Qwen Image 2.1 (Edit)"
     }
   },
+  "31": {
+   "class_type": "QwenImage21Cache",
+   "inputs": {"model": ["1", 0], "device": "cpu", "dtype": "default"}
+  },
   "6": {
     "inputs": {
-      "model": [
-        "1",
-        0
-      ],
+      "model": ["31", 0],
       "add_noise": true,
       "noise_seed": 0,
       "cfg": 1,
