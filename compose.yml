@@ -81,6 +81,7 @@ services:
       - start.sh
     depends_on:
       - open-terminal
+      - open-terminal-wife
       - tika
       - mcpo
       - searxng
@@ -89,6 +90,7 @@ services:
     networks:
       - default
       - scout-net
+      - terminal-wife
 
   # Local text-to-speech on the CPU: Gradium Phonon 31M (Apache-2.0, English
   # only) behind its own OpenAI-compatible server. Weights and voices download
@@ -310,6 +312,24 @@ services:
       # service does not pass environment variables on. Anything running in the
       # terminal can read it.
       - /opt/secrets/litellm.key:/run/secrets/litellm.key:ro
+
+  # Second terminal for another household account. Its own home and API key, no
+  # LiteLLM key, OpenCode config or shared env file, and a network that only
+  # Open WebUI joins. Keep the image the same as open-terminal's. Who may use it
+  # is set on the connection in Open WebUI, not here.
+  open-terminal-wife:
+    image: ghcr.io/open-webui/open-terminal:0.19.4
+    container_name: open-terminal-wife
+    restart: unless-stopped
+    env_file:
+      # Holds OPEN_TERMINAL_API_KEY. Not required, so that a missing file does
+      # not stop the rest of this stack; the key is then a random one.
+      - path: /opt/secrets/open-terminal-wife.env
+        required: false
+    volumes:
+      - /opt/stacks/webui/terminal-wife:/home/user
+    networks:
+      - terminal-wife
 
   tika:
     # The -full image adds Tesseract, so scanned PDFs get OCR.
@@ -544,6 +564,8 @@ networks:
     internal: true
   scout-net:
     internal: true
+  # Open WebUI and open-terminal-wife only.
+  terminal-wife:
 
 volumes:
   searxng-valkey-data:

@@ -8,6 +8,7 @@ A self-hosted AI chat interface with extended capabilities, powered by [Open Web
 |---------|-------------|------|
 | **open-webui** | Main UI for AI conversations | 3001 |
 | **open-terminal** | Persistent terminal with repo-managed OpenCode configuration | internal |
+| **open-terminal-wife** | Separate terminal for a second account, with its own home and API key | internal |
 | **mcpo** | MCP server gateway (Trilium, filesystem, deep-research, …) | internal |
 | **searxng** | Privacy-respecting search engine | 8081 |
 | **research-search** | Local web-scout agent search/fetch backend (OpenCode SDK runner) | internal |
@@ -224,6 +225,17 @@ Its bearer token lives in `/opt/secrets/research-search.token`.
 
 Test it with the command at the top of `opencode/smoke_test.py`. After a config
 change, `docker restart open-terminal`.
+
+## Second terminal
+
+`open-terminal-wife` is a terminal for a second account, with its home in
+`terminal-wife/`. Two things are set up outside this repository:
+
+- **Key:** `OPEN_TERMINAL_API_KEY=...` in `/opt/secrets/open-terminal-wife.env`.
+- **Connection:** in the Open WebUI admin settings, a terminal with URL
+  `http://open-terminal-wife:8000` and that key, granted to that account only.
+  Keep **Open WebUI access** off: an admin can select this terminal too, and
+  with access on, the terminal could then act as the admin.
 
 ## Audio & RAG embeddings
 

@@ -1,5 +1,6 @@
 data/
 terminal/
+terminal-wife/
 
 *backup_*
 *.env
