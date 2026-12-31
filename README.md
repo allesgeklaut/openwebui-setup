@@ -276,22 +276,27 @@ knowledge bases through Open WebUI before using their stored embeddings.
 
 ### Image generation & editing (`workflows/`)
 
-**Current default (since 2026-12-12):** image generation and editing run on
-the `ChatGPT Images` connection — the openai-type image connection at
-`http://chatgpt-images:8180/v1`, model `chatgpt-image`
-(`../litellm/chatgpt_images/`). Switch or restore it with that stack's
-`configure_webui.py`. Open WebUI v0.13+ serves images through the
-**connections framework**: `images.connections` plus
-`image_generation.default_model` / `images.edit.default_model`
-(`{connection_id}:{model_id}`) are what `/images/generations` and
-`/images/edit` resolve; the legacy single-engine keys
-(`image_generation.engine` etc.) are inert once `images.connections` exists.
+**Current default (since 2026-12-31):** image generation and editing run on
+the ComfyUI connection, with **Qwen-Image-2.1-Turbo** on the local stack
+(`../comfyui`) via the lifecycle proxy `http://<LAN_IP>:8189` (details in
+`../litellm/README.md`). ComfyUI's MCP tools use the same `workflows/` folder
+directly; the connection keeps its own stored copy, so update it after
+changing a workflow file. The edit workflow keeps Qwen's reference cache in
+system RAM (`QwenImage21Cache`): on the GPU, an edit with four pictures at
+1536 returned an empty image.
 
-The ComfyUI connection below is retained but **disabled** — ComfyUI is used
-from Open WebUI only through its MCP. The material stays as the reproducible
-mirror for re-enabling it. Open WebUI's ComfyUI engine drives the local stack
-(`../comfyui`) on **Qwen-Image-2.1-Turbo** for generation and editing, via the
-lifecycle proxy `http://<LAN_IP>:8189` (details in `../litellm/README.md`).
+Open WebUI v0.13+ serves images through the **connections framework**:
+`images.connections` plus `image_generation.default_model` /
+`images.edit.default_model` (`{connection_id}:{model_id}`) are what
+`/images/generations` and `/images/edit` resolve; the legacy single-engine
+keys (`image_generation.engine` etc.) are inert once `images.connections`
+exists.
+
+The `ChatGPT Images` connection (openai type,
+`http://chatgpt-images:8180/v1`, model `chatgpt-image`,
+`../litellm/chatgpt_images/`) is retained but disabled. That stack's
+`configure_webui.py` switches to it.
+
 The live config is the `config` table of the gitignored `data/webui.db`;
 the workflow files here are its reproducible mirror. Workflows:
 `qwen_image_2_1_turbo_{t2i,edit}_api.json`. The base variants remain
