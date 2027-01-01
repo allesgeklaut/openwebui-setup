@@ -338,14 +338,17 @@ def derive_stats(events_path: Path) -> dict | None:
                     event = json.loads(line)
                 except Exception:
                     continue
+                # Pages are fetched inside `execute` scripts, which list their calls.
+                if event.get("type") == "session.tool.success":
+                    meta = (event.get("data") or {}).get("metadata") or {}
+                    counts["pages"] += sum(c.get("tool") == "fetch" for c in meta.get("toolCalls") or [])
+                    continue
                 if event.get("type") != "session.tool.input.started":
                     continue
                 seen_any = True
                 name = (event.get("data") or {}).get("name")
                 if name == "websearch":
                     counts["searches"] += 1
-                elif name == "webfetch":
-                    counts["pages"] += 1
                 elif name == "shell":
                     counts["shell_calls"] += 1
     except OSError:

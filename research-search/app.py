@@ -7,7 +7,7 @@ Serves both of Open WebUI's `external` web contracts from one process:
 
 All web access — searching AND page fetching — goes through the local
 web-scout runner (runner/run.ts, a bun + OpenCode SDK process that performs
-exactly one websearch or one webfetch per invocation and prints one JSON
+exactly one websearch or one page fetch per invocation and prints one JSON
 line).  This service spawns the runner as a subprocess, harvests its JSON
 result, and reshapes it into the contracts above — the runner never
 synthesizes anything, that stays with whatever chat model Open WebUI is
@@ -276,7 +276,7 @@ def search_results(query: str, count: int) -> list[dict]:
 
 
 def fetch_one(url: str) -> dict | None:
-    """Fetch one URL via one runner webfetch invocation.
+    """Fetch one URL via one runner fetch invocation.
 
     Returns an Open WebUI Document, or None when the URL fails (SSRF
     rejection, tool/agent failure, deadline, or semaphore wait timeout).
@@ -306,7 +306,7 @@ def fetch_one(url: str) -> dict | None:
 
 
 def fetch_urls(urls: list[str]) -> list[dict]:
-    """Full /fetch flow: one runner webfetch per URL -> Open WebUI Documents."""
+    """Full /fetch flow: one runner fetch per URL -> Open WebUI Documents."""
     with ThreadPoolExecutor(max_workers=SCOUT_MAX_CONCURRENT) as pool:
         outcomes = list(pool.map(fetch_one, urls))
     docs = [doc for doc in outcomes if doc]

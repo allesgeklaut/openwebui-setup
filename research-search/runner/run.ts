@@ -227,6 +227,9 @@ async function validateFetchUrl(rawUrl: string): Promise<void> {
 
   const addresses = await dns.lookup(hostname, { all: true }).catch(() => undefined);
   if (addresses === undefined) {
+    // The sandboxed container cannot resolve public names itself. The egress
+    // proxy resolves them and refuses non-public addresses.
+    if (process.env.HTTPS_PROXY) return;
     reject(`hostname does not resolve (fail closed): ${hostname}`);
   }
   for (const address of addresses) {
@@ -313,6 +316,12 @@ function stripDataUris(markdown: string): string {
   return markdown.replace(/!\[[^\]]*\]\(\s*data:[^)\s]*(?:\s[^)]*)?\)/gs, "");
 }
 
+// True when the script ran to its end and did fetch something.
+function scriptFetched(metadata: unknown): boolean {
+  const meta = (metadata ?? {}) as { error?: boolean; toolCalls?: { tool?: string; status?: string }[] };
+  return meta.error !== true && (meta.toolCalls ?? []).some((call) => call.tool === "fetch" && call.status === "completed");
+}
+
 // ---------------------------------------------------------------------------
 // Run
 // ---------------------------------------------------------------------------
@@ -367,7 +376,8 @@ async function main(): Promise<void> {
     ]);
     bootMs = Date.now() - tBoot;
 
-    const targetTool = mode === "search" ? "websearch" : "webfetch";
+    // OpenCode has no fetch tool: the agent fetches with `execute` (Code Mode).
+    const targetTool = mode === "search" ? "websearch" : "execute";
     let sessionID: string | undefined;
     // Tool success events carry no tool name, so match the call id against
     // the name from the input-start event.
@@ -400,6 +410,11 @@ async function main(): Promise<void> {
               // EARLY EXIT: resolve as soon as the target tool succeeds; do
               // not wait for the model's final text turn.
               if (toolNames.get(data.id as string) === targetTool) {
+                // A script that threw still counts as a successful call.
+                if (mode === "fetch" && !scriptFetched(data.metadata)) {
+                  process.stderr.write(`warning: fetch script failed: ${describe(contentToText(data.content))}\n`);
+                  break;
+                }
                 resolveDone({ kind: "tool", content: data.content, metadata: data.metadata, at: Date.now() });
               }
               break;
