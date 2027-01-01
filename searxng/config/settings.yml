@@ -343,11 +343,12 @@ engines:
   # bans, clean HTTP-status failures.
   #
   # Layered on top (below in this file) are best-effort scraping engines
-  # (duckduckgo, startpage, brave, mojeek): they rate-limit/captcha under
-  # machine-paced traffic and SearXNG auto-suspends them (captcha or
+  # (duckduckgo on; startpage, brave and mojeek off): they rate-limit/captcha
+  # under machine-paced traffic and SearXNG auto-suspends them (captcha or
   # access-denied -> 1 day, 429 -> 1 min; see suspended_times above —
   # in-memory, cleared by a restart), so they contribute whenever they
-  # are healthy and get out of the way when banned. Bing and google stay
+  # are healthy and get out of the way when banned (except DuckDuckGo's
+  # CAPTCHA, which pauses nothing; see its entry). Bing and google stay
   # off entirely (never requested / worst ban profile).
   #
   # exa keyless: MCP endpoint mcp.exa.ai (no key). The keyed `exaapi`
@@ -359,6 +360,14 @@ engines:
     categories: [general]
     results_per_page: 10
     weight: 0.5  # see exaapi
+    timeout: 8.0
+
+  # parallel keyless: MCP endpoint mcp.parallel.ai (no key), Parallel's own
+  # index. Free tier for personal and hobby use, rate-limited.
+  - name: parallel keyless
+    engine: parallel_keyless
+    shortcut: plk
+    categories: [general]
     timeout: 8.0
 
   # tavily keyless: REST API with X-Tavily-Access-Mode: keyless. Its keyless
@@ -875,11 +884,10 @@ engines:
   - name: duckduckgo
     engine: duckduckgo
     shortcut: ddg
-    # Best-effort contributor (2026-11-10): still anomaly/captcha-banned from
-    # the 2026-11-01 machine-traffic ban, but DDG bans lift — SearXNG suspends
-    # the engine on captcha (1 day, in-memory; see suspended_times) and it
-    # contributes again whenever the ban clears. The API backbone (exaapi +
-    # keyless) keeps results flowing regardless.
+    # Best-effort contributor: CAPTCHAs come and go (seen 2027-01-01: several
+    # searches blocked, ten spaced ones fine an hour later). The engine raises
+    # its CAPTCHA with suspended_time=0, so SearXNG does not pause it and tries
+    # again on the next search. The API engines keep results flowing regardless.
     inactive: false
 
   - name: duckduckgo images

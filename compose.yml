@@ -429,11 +429,12 @@ services:
       - UWSGI_THREADS=4
     volumes:
       - /opt/stacks/webui/searxng/config:/etc/searxng
-      # Keyless-API engine modules (Exa/Tavily/TinyFish) plus the Web Scout
+      # Keyless-API engine modules (Exa/Parallel/Tavily/TinyFish) plus the Web Scout
       # engine (local OpenCode SDK runner via research-search). SearXNG
       # loads an engine module by file name from its package engines/
       # directory, so the repo files are mounted individually, read-only.
       - /opt/stacks/webui/searxng/engines/exa_keyless.py:/usr/local/searxng/searx/engines/exa_keyless.py:ro
+      - /opt/stacks/webui/searxng/engines/parallel_keyless.py:/usr/local/searxng/searx/engines/parallel_keyless.py:ro
       - /opt/stacks/webui/searxng/engines/tavily_keyless.py:/usr/local/searxng/searx/engines/tavily_keyless.py:ro
       - /opt/stacks/webui/searxng/engines/tinyfish_keyless.py:/usr/local/searxng/searx/engines/tinyfish_keyless.py:ro
       - /opt/stacks/webui/searxng/engines/webscout.py:/usr/local/searxng/searx/engines/webscout.py:ro

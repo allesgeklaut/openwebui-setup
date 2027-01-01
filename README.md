@@ -132,6 +132,8 @@ API backbone (default-enabled; subject to upstream quotas/availability):
 - `exa keyless` — Exa's MCP endpoint (`mcp.exa.ai`), the same keyless mode
   OpenCode v2's WebSearch uses. Both Exa engines have weight 0.5, because they
   return mostly the same pages and would otherwise count twice.
+- `parallel keyless` — Parallel's MCP endpoint (`mcp.parallel.ai`), its own
+  index. The free tier is rate-limited and meant for personal use.
 - `tinyfish keyless` / `tinyfish news` — TinyFish's MCP endpoint
   (`agent.tinyfish.ai/mcp`), web and news indexes.
 
@@ -152,7 +154,8 @@ Mojeek (`!mjk`) are off since 2026-12-26: they only returned errors, and SearXNG
 waits for its slowest engine, so a hanging Mojeek made every search take 15 s.
 Wikipedia answers
 short queries that match an article title; it needs `SEARXNG_CONTACT_URL` in
-`.env`, a public contact URL that is sent to Wikimedia. CAPTCHA/access-denied suspension is one day; 429
+`.env`, a public contact URL that is sent to Wikimedia. CAPTCHA/access-denied suspension is one day
+(DuckDuckGo's CAPTCHA is the exception: the engine is retried on the next search); 429
 suspension is one minute (in memory, reset on restart). General Bing/Google
 engines are off; other categories have their own defaults. News defaults are
 `exaapi` and `tinyfish news`.
@@ -162,7 +165,7 @@ count of 10. Its default page loader fetches directly: fetched sites see this
 server's IP, and JavaScript-only pages may yield little content. Configure
 search/loader settings through Open WebUI's administration UI, not direct SQL.
 
-`searxng/engines/` holds the four small SearXNG engine modules; compose mounts
+`searxng/engines/` holds the five small SearXNG engine modules; compose mounts
 them individually into the image's `searx/engines/` directory (SearXNG loads an
 engine by file name, and mounting a directory would shadow the bundled engines).
 Note: SearXNG exits at startup if an engine module fails to *import*, so after a
