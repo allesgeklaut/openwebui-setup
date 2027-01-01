@@ -6,7 +6,7 @@ dependencies = [
     "anyio==4.16.0",
     "defusedxml==0.7.1",
     "httpx==0.29.0",
-    "mcp==1.30.0",
+    "mcp==2.4.1",
     "pillow==13.0.0",
     "pypdfium2==5.16.1",
     "youtube-transcript-api==1.2.6",

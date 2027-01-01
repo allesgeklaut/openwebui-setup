@@ -14,18 +14,19 @@ from __future__ import annotations
 import hmac
 import logging
 import sys
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable
 from typing import Annotated, Any, Literal
 
 import httpx
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import ContentBlock, ToolAnnotations
+from mcp.types import CallToolResult, InputRequiredResult, ToolAnnotations
 from mcp.types import Tool as MCPTool
 from pydantic import Field
+from starlette.applications import Starlette
 
 from .client import MAX_SEARCH_LIMIT, ABSClient, ABSClientError
 from .config import Config, ConfigError, load_config
@@ -414,36 +415,50 @@ class SharedBearerVerifier(TokenVerifier):
         )
 
 
-class GuardedFastMCP(FastMCP):
-    """FastMCP with closed input schemas and a reject-unknown-argument guard.
+class GuardedMCPServer(MCPServer):
+    """MCPServer with closed input schemas and a reject-unknown-argument guard.
 
-    ``FastMCP.__init__`` registers these public methods with the low-level
-    server, so both direct application calls and stateless HTTP requests take
-    the guarded path. The guard runs before the tool manager or any client
-    operation. Unknown tool names keep the SDK's normal "Unknown tool" error.
+    The SDK's protocol handlers call these public methods, so both direct
+    application calls and stateless HTTP requests take the guarded path. The
+    guard runs before the tool manager or any client operation. Unknown tool
+    names keep the SDK's normal "Unknown tool" error.
+
+    ``http_options`` always apply to the HTTP app, over anything passed to
+    ``run()`` or ``streamable_http_app()``, so host checks and the body limit
+    cannot be left out by a caller.
     """
 
+    def __init__(self, *, http_options: dict[str, Any], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._http_options = http_options
+
+    def streamable_http_app(self, **kwargs: Any) -> Starlette:
+        return super().streamable_http_app(**{**kwargs, **self._http_options})
+
     async def call_tool(
-        self, name: str, arguments: dict[str, Any]
-    ) -> Sequence[ContentBlock] | dict[str, Any]:
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        context: Context | None = None,
+    ) -> CallToolResult | InputRequiredResult:
         if not isinstance(arguments, dict):
             raise ToolError(UNKNOWN_ARGUMENT_ERROR)
         tools = await self.list_tools()
         tool = next((candidate for candidate in tools if candidate.name == name), None)
         if tool is not None:
-            properties = tool.inputSchema.get("properties")
+            properties = tool.input_schema.get("properties")
             allowed = set(properties) if isinstance(properties, dict) else set()
             if any(key not in allowed for key in arguments):
                 raise ToolError(UNKNOWN_ARGUMENT_ERROR)
-        return await super().call_tool(name, arguments)
+        return await super().call_tool(name, arguments, context)
 
     async def list_tools(self) -> list[MCPTool]:
         tools = await super().list_tools()
         return [
             tool.model_copy(
                 update={
-                    "inputSchema": {
-                        **tool.inputSchema,
+                    "input_schema": {
+                        **tool.input_schema,
                         "additionalProperties": False,
                     }
                 }
@@ -582,7 +597,7 @@ def create_server(
     config: Config,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> FastMCP:
+) -> MCPServer:
     """Build the MCP application and register the enabled tools.
 
     The server is always stateless: every MCP request is independent, no
@@ -591,26 +606,29 @@ def create_server(
     ``transport`` is an injection point for tests; production always uses the
     fixed backend URL from configuration.
     """
-    # The client lives for the process lifetime. FastMCP runs its lifespan for
-    # each request in stateless mode, so closing the shared client there would
-    # break every subsequent request; process exit closes its sockets.
+    # The client lives for the process lifetime; process exit closes its sockets.
     client: ABSClient
     if config.podcast_writes_enabled:
         client = PodcastClient(config, transport=transport)
     else:
         client = ABSClient(config, transport=transport)
 
-    mcp = GuardedFastMCP(
+    mcp = GuardedMCPServer(
         name="audiobookshelf",
         instructions=(
             WRITE_INSTRUCTIONS
             if config.podcast_writes_enabled
             else INSTRUCTIONS
         ),
-        host=config.host,
-        port=config.port,
-        stateless_http=True,
-        max_request_body_size=MAX_REQUEST_BODY_BYTES,
+        http_options={
+            "stateless_http": True,
+            "max_request_body_size": MAX_REQUEST_BODY_BYTES,
+            "transport_security": TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=list(config.allowed_hosts),
+                allowed_origins=list(config.allowed_origins),
+            ),
+        },
         log_level="WARNING",
         auth=AuthSettings(
             # Inert: no OAuth server or protected-resource metadata routes are
@@ -620,11 +638,6 @@ def create_server(
             resource_server_url=None,
         ),
         token_verifier=SharedBearerVerifier(config.mcp_auth_token),
-        transport_security=TransportSecuritySettings(
-            enable_dns_rebinding_protection=True,
-            allowed_hosts=list(config.allowed_hosts),
-            allowed_origins=list(config.allowed_origins),
-        ),
     )
 
     @mcp.tool(
@@ -1126,7 +1139,9 @@ def main() -> None:
     for logger_name in ("httpx", "httpcore"):
         logging.getLogger(logger_name).setLevel(logging.WARNING)
 
-    create_server(config).run(transport="streamable-http")
+    create_server(config).run(
+        transport="streamable-http", host=config.host, port=config.port
+    )
 
 
 if __name__ == "__main__":

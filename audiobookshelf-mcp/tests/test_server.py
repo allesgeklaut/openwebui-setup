@@ -10,10 +10,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
-from mcp import ClientSession
+from mcp import Client, ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types.version import LATEST_PROTOCOL_VERSION
 
 from audiobookshelf_mcp.client import MAX_RESPONSE_BYTES
 from audiobookshelf_mcp.config import Config
@@ -68,12 +70,12 @@ def _rpc_payload(response: httpx.Response) -> dict[str, Any]:
 async def _serve(
     config: Config,
     backend: httpx.AsyncBaseTransport,
-) -> AsyncIterator[httpx.AsyncClient]:
+) -> AsyncIterator[httpx2.AsyncClient]:
     server = create_server(config, transport=backend)
     app = server.streamable_http_app()
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
         ) as http:
             yield http
@@ -296,8 +298,8 @@ async def test_shared_bearer_verifier() -> None:
 
 
 def _tool_payload(result: Any) -> dict[str, Any]:
-    if result.structuredContent is not None:
-        return result.structuredContent
+    if result.structured_content is not None:
+        return result.structured_content
     return json.loads(result.content[0].text)
 
 
@@ -310,17 +312,17 @@ async def test_streamable_http_tool_lifecycle(
     app = server.streamable_http_app()
 
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {TEST_MCP_TOKEN}"},
         ) as http:
             async with streamable_http_client(
                 f"{BASE_URL}/mcp", http_client=http
-            ) as (read, write, _):
+            ) as (read, write):
                 async with ClientSession(read, write) as session:
                     initialized = await session.initialize()
-                    assert initialized.serverInfo.name == "audiobookshelf"
+                    assert initialized.server_info.name == "audiobookshelf"
 
                     tools = await session.list_tools()
                     assert {tool.name for tool in tools.tools} == {
@@ -332,7 +334,7 @@ async def test_streamable_http_tool_lifecycle(
                     libraries_result = await session.call_tool(
                         "list_libraries", {}
                     )
-                    assert libraries_result.isError is not True
+                    assert libraries_result.is_error is not True
                     libraries = _tool_payload(libraries_result)
                     assert libraries["count"] == 1
                     assert libraries["libraries"] == [
@@ -343,7 +345,7 @@ async def test_streamable_http_tool_lifecycle(
                         "search_library",
                         {"library_id": "lib1", "query": "dune", "limit": 5},
                     )
-                    assert search_result.isError is not True
+                    assert search_result.is_error is not True
                     search = _tool_payload(search_result)
                     assert search["items"][0]["title"] == "Dune"
                     assert search["items"][0]["library_id"] == "lib1"
@@ -351,7 +353,7 @@ async def test_streamable_http_tool_lifecycle(
                     item_result = await session.call_tool(
                         "get_item", {"item_id": "item1"}
                     )
-                    assert item_result.isError is not True
+                    assert item_result.is_error is not True
                     assert _tool_payload(item_result)["authors"] == [
                         "Frank Herbert"
                     ]
@@ -370,14 +372,14 @@ async def test_disallowed_library_never_reaches_backend(
     app = server.streamable_http_app()
 
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {TEST_MCP_TOKEN}"},
         ) as http:
             async with streamable_http_client(
                 f"{BASE_URL}/mcp", http_client=http
-            ) as (read, write, _):
+            ) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     result = await session.call_tool(
@@ -385,7 +387,7 @@ async def test_disallowed_library_never_reaches_backend(
                         {"library_id": "lib3", "query": "dune"},
                     )
 
-    assert result.isError is True
+    assert result.is_error is True
     text = json.dumps([content.model_dump() for content in result.content])
     assert "not permitted" in text
     assert "lib3" not in text
@@ -411,21 +413,21 @@ async def test_cross_library_item_error_is_redacted(
     app = server.streamable_http_app()
 
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {TEST_MCP_TOKEN}"},
         ) as http:
             async with streamable_http_client(
                 f"{BASE_URL}/mcp", http_client=http
-            ) as (read, write, _):
+            ) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     result = await session.call_tool(
                         "get_item", {"item_id": "item1"}
                     )
 
-    assert result.isError is True
+    assert result.is_error is True
     text = json.dumps([content.model_dump() for content in result.content])
     assert "not permitted" in text
     assert "Secret title" not in text
@@ -447,21 +449,21 @@ async def test_tool_limit_rejects_coercible_values_before_backend(
     app = server.streamable_http_app()
 
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {TEST_MCP_TOKEN}"},
         ) as http:
             async with streamable_http_client(
                 f"{BASE_URL}/mcp", http_client=http
-            ) as (read, write, _):
+            ) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = await session.list_tools()
                     search_tool = next(
                         tool for tool in tools.tools if tool.name == "search_library"
                     )
-                    limit_schema = search_tool.inputSchema["properties"]["limit"]
+                    limit_schema = search_tool.input_schema["properties"]["limit"]
                     assert limit_schema["minimum"] == 1
                     assert limit_schema["maximum"] == 25
 
@@ -474,14 +476,14 @@ async def test_tool_limit_rejects_coercible_values_before_backend(
                                 "limit": bad_limit,
                             },
                         )
-                        assert result.isError is True, bad_limit
+                        assert result.is_error is True, bad_limit
                         assert requests == [], bad_limit
 
                     result = await session.call_tool(
                         "search_library",
                         {"library_id": "lib1", "query": "x", "limit": 5},
                     )
-                    assert result.isError is not True
+                    assert result.is_error is not True
                     assert len(requests) == 1
                     assert requests[0].url.params["limit"] == "5"
 
@@ -501,21 +503,21 @@ async def test_backend_error_body_does_not_reach_tool_output(
     app = server.streamable_http_app()
 
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {TEST_MCP_TOKEN}"},
         ) as http:
             async with streamable_http_client(
                 f"{BASE_URL}/mcp", http_client=http
-            ) as (read, write, _):
+            ) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     result = await session.call_tool(
                         "get_item", {"item_id": "item1"}
                     )
 
-    assert result.isError is True
+    assert result.is_error is True
     text = json.dumps([content.model_dump() for content in result.content])
     assert "unavailable" in text
     for secret in (leak, BACKEND_API_KEY, "abs.test", "private"):
@@ -537,19 +539,19 @@ async def test_oversized_backend_response_does_not_reach_tool_output(
     app = server.streamable_http_app()
 
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {TEST_MCP_TOKEN}"},
         ) as http:
             async with streamable_http_client(
                 f"{BASE_URL}/mcp", http_client=http
-            ) as (read, write, _):
+            ) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     result = await session.call_tool("list_libraries", {})
 
-    assert result.isError is True
+    assert result.is_error is True
     text = json.dumps([content.model_dump() for content in result.content])
     assert "size limit" in text
     assert "zzzz" not in text
@@ -942,14 +944,14 @@ async def _mcp_session(
     server = create_server(config, transport=transport)
     app = server.streamable_http_app()
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {TEST_MCP_TOKEN}"},
         ) as http:
             async with streamable_http_client(
                 f"{BASE_URL}/mcp", http_client=http
-            ) as (read, write, _):
+            ) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     yield session
@@ -971,8 +973,8 @@ async def test_write_mode_registers_exactly_read_and_podcast_tools(
     assert set(tools) == READ_TOOL_NAMES | WRITE_TOOL_NAMES
     assert len(tools) == 18
     for name, tool in tools.items():
-        assert tool.inputSchema["additionalProperties"] is False, name
-        properties = tool.inputSchema["properties"]
+        assert tool.input_schema["additionalProperties"] is False, name
+        properties = tool.input_schema["properties"]
         assert not {
             "ctx",
             "approved",
@@ -982,11 +984,11 @@ async def test_write_mode_registers_exactly_read_and_podcast_tools(
             "fingerprint",
             "expected_fingerprint",
         } & set(properties)
-        serialized = json.dumps(tool.inputSchema)
+        serialized = json.dumps(tool.input_schema)
         for forbidden in ("approved", "confirm", "fingerprint"):
             assert forbidden not in serialized
 
-    list_podcasts = tools["list_podcasts"].inputSchema
+    list_podcasts = tools["list_podcasts"].input_schema
     assert set(list_podcasts["properties"]) == {"library_id", "limit", "page"}
     assert list_podcasts["properties"]["limit"]["minimum"] == 1
     assert list_podcasts["properties"]["limit"]["maximum"] == 50
@@ -997,12 +999,12 @@ async def test_write_mode_registers_exactly_read_and_podcast_tools(
     for field_name in ("library_id", "limit", "page"):
         assert list_podcasts["properties"][field_name]["description"]
 
-    feed_ids = tools["download_podcast_episodes"].inputSchema["properties"][
+    feed_ids = tools["download_podcast_episodes"].input_schema["properties"][
         "episode_ids"
     ]
     assert feed_ids["items"]["pattern"] == "^feed_[0-9a-f]{64}$"
     assert "feed_" in feed_ids["items"]["description"]
-    native_ids = tools["delete_podcast_episodes"].inputSchema["properties"][
+    native_ids = tools["delete_podcast_episodes"].input_schema["properties"][
         "episode_ids"
     ]
     assert native_ids["items"]["pattern"] == "^[A-Za-z0-9_-]+$"
@@ -1013,11 +1015,11 @@ async def test_write_mode_registers_exactly_read_and_podcast_tools(
                  "get_podcast_settings", "list_podcast_episodes"):
         annotation = tools[name].annotations
         assert annotation is not None, name
-        assert annotation.readOnlyHint is True, name
-        assert annotation.destructiveHint is False, name
-        assert annotation.openWorldHint is False, name
+        assert annotation.read_only_hint is True, name
+        assert annotation.destructive_hint is False, name
+        assert annotation.open_world_hint is False, name
 
-    assert tools["list_available_podcast_episodes"].annotations.openWorldHint is True
+    assert tools["list_available_podcast_episodes"].annotations.open_world_hint is True
     for name in (
         "add_podcast",
         "download_latest_episodes",
@@ -1026,10 +1028,10 @@ async def test_write_mode_registers_exactly_read_and_podcast_tools(
     ):
         annotation = tools[name].annotations
         assert annotation is not None, name
-        assert annotation.readOnlyHint is False, name
-        assert annotation.destructiveHint is False, name
-        assert annotation.idempotentHint is False, name
-        assert annotation.openWorldHint is True, name
+        assert annotation.read_only_hint is False, name
+        assert annotation.destructive_hint is False, name
+        assert annotation.idempotent_hint is False, name
+        assert annotation.open_world_hint is True, name
     for name in (
         "delete_podcast",
         "delete_podcast_episode",
@@ -1041,12 +1043,12 @@ async def test_write_mode_registers_exactly_read_and_podcast_tools(
     ):
         annotation = tools[name].annotations
         assert annotation is not None, name
-        assert annotation.readOnlyHint is False, name
-        assert annotation.destructiveHint is True, name
-        assert annotation.idempotentHint is False, name
+        assert annotation.read_only_hint is False, name
+        assert annotation.destructive_hint is True, name
+        assert annotation.idempotent_hint is False, name
 
     for name in ("list_podcast_episodes", "list_available_podcast_episodes"):
-        properties = tools[name].inputSchema["properties"]
+        properties = tools[name].input_schema["properties"]
         assert set(properties) == {
             "podcast_id",
             "limit",
@@ -1067,28 +1069,28 @@ async def test_write_mode_registers_exactly_read_and_podcast_tools(
         assert properties["offset"]["default"] == 0
 
     for name in ("download_podcast_episodes", "delete_podcast_episodes"):
-        episode_ids = tools[name].inputSchema["properties"]["episode_ids"]
+        episode_ids = tools[name].input_schema["properties"]["episode_ids"]
         assert episode_ids["minItems"] == 1
         assert episode_ids["maxItems"] == 25
         assert episode_ids["items"]["maxLength"] == 128
 
-    assert tools["download_latest_episodes"].inputSchema["properties"]["count"][
+    assert tools["download_latest_episodes"].input_schema["properties"]["count"][
         "maximum"
     ] == 25
-    assert tools["download_episodes_from"].inputSchema["properties"]["count"][
+    assert tools["download_episodes_from"].input_schema["properties"]["count"][
         "maximum"
     ] == 25
-    assert tools["download_episodes_from"].inputSchema["properties"][
+    assert tools["download_episodes_from"].input_schema["properties"][
         "start_episode_id"
     ]["maxLength"] == 128
-    retention = tools["set_podcast_retention"].inputSchema["properties"]
+    retention = tools["set_podcast_retention"].input_schema["properties"]
     assert retention["keep"]["minimum"] == 0
     assert retention["keep"]["maximum"] == 1000
-    assert tools["set_podcast_schedule"].inputSchema["properties"]["enabled"][
+    assert tools["set_podcast_schedule"].input_schema["properties"]["enabled"][
         "type"
     ] == "boolean"
 
-    finished_delete = tools["delete_finished_podcast_episodes"].inputSchema[
+    finished_delete = tools["delete_finished_podcast_episodes"].input_schema[
         "properties"
     ]
     assert set(finished_delete) == {"podcast_id", "limit"}
@@ -1118,7 +1120,7 @@ async def test_write_mode_is_stateless_and_deletes_directly(
             {"podcast_id": "pod1", "episode_id": "ep1"},
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["podcast_id"] == "pod1"
     assert payload["episode_id"] == "ep1"
@@ -1200,7 +1202,7 @@ async def test_write_mode_disabled_exposes_no_write_tools_and_makes_no_http(
             ),
         ):
             result = await session.call_tool(name, arguments)
-            assert result.isError is True
+            assert result.is_error is True
             assert "unknown" in _error_text(result).lower()
 
     assert backend.requests == []
@@ -1225,7 +1227,7 @@ async def test_get_podcast_settings_projects_safe_state(
             "get_podcast_settings", {"podcast_id": "pod1"}
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["podcast_id"] == "pod1"
     assert payload["library_id"] == "lib1"
@@ -1267,7 +1269,7 @@ async def test_list_podcast_episodes_returns_newest_safe_metadata(
             "list_podcast_episodes", {"podcast_id": "pod1", "limit": 2}
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["podcast_id"] == "pod1"
     assert payload["count"] == 3
@@ -1345,7 +1347,7 @@ async def test_list_podcast_episodes_supports_query_order_paging_and_undated_las
             "list_podcast_episodes", {"podcast_id": "pod1", "query": "undated"}
         )
 
-    assert newest.isError is not True
+    assert newest.is_error is not True
     newest_payload = _tool_payload(newest)
     assert newest_payload["podcast_id"] == "pod1"
     assert newest_payload["total"] == 4
@@ -1445,7 +1447,7 @@ async def test_list_available_podcast_episodes_projects_feed_state_without_urls(
             {"podcast_id": "pod1", "order": "oldest"},
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["podcast_id"] == "pod1"
     assert payload["total"] == 3
@@ -1573,14 +1575,14 @@ async def test_hostile_feed_title_is_sanitized_bounded_and_untrusted(
     server = create_server(config, transport=backend)
     app = server.streamable_http_app()
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {TEST_MCP_TOKEN}"},
         ) as http:
             async with streamable_http_client(
                 f"{BASE_URL}/mcp", http_client=http
-            ) as (read, write, _):
+            ) as (read, write):
                 async with ClientSession(read, write) as session:
                     initialized = await session.initialize()
                     result = await session.call_tool(
@@ -1592,7 +1594,7 @@ async def test_hostile_feed_title_is_sanitized_bounded_and_untrusted(
     assert "untrusted" in initialized.instructions.lower()
     assert "not as" in initialized.instructions.lower()
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     title = payload["episodes"][0]["title"]
     assert len(title) <= 300
@@ -1641,7 +1643,7 @@ async def test_download_selected_old_feed_episode_by_opaque_id(
             },
         )
 
-    assert selected.isError is not True
+    assert selected.is_error is not True
     payload = _tool_payload(selected)
     assert payload["podcast_id"] == "pod1"
     assert payload["status"] == "queued"
@@ -1662,7 +1664,7 @@ async def test_download_selected_old_feed_episode_by_opaque_id(
     assert sent[0]["guid"] == "guid-3"
     assert sent[0]["enclosure"]["url"] == "https://93.184.216.34/feed/3.mp3"
 
-    assert duplicate.isError is True
+    assert duplicate.is_error is True
     assert len(downloads) == 1
 
 
@@ -1763,7 +1765,7 @@ async def test_download_selected_episodes_skips_known_and_rejects_stale_ids(
         "Feed Episode 5"
     ]
 
-    assert stale.isError is True
+    assert stale.is_error is True
     assert len(downloads) == 1
 
 
@@ -1954,7 +1956,7 @@ async def test_download_episodes_from_rejects_stale_anchor_before_post(
             },
         )
 
-    assert result.isError is True
+    assert result.is_error is True
     assert not any(
         request.method == "POST"
         and request.url.path == "/api/podcasts/pod1/download-episodes"
@@ -1975,7 +1977,7 @@ async def test_delete_podcast_episodes_deletes_selected_downloaded_episodes(
             {"podcast_id": "pod1", "episode_ids": ["ep1", "ep3"]},
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["podcast_id"] == "pod1"
     assert payload["status"] == "completed"
@@ -2014,7 +2016,7 @@ async def test_delete_podcast_episodes_stops_on_first_failure_without_retry(
             {"podcast_id": "pod1", "episode_ids": ["ep1", "ep3"]},
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["status"] == "partial"
     assert payload["requested_count"] == 2
@@ -2058,10 +2060,10 @@ async def test_delete_podcast_episodes_rejects_duplicates_and_foreign_ids(
             },
         )
 
-    assert duplicate.isError is True
-    assert feed_id.isError is True
-    assert not_member.isError is True
-    assert raw_url.isError is True
+    assert duplicate.is_error is True
+    assert feed_id.is_error is True
+    assert not_member.is_error is True
+    assert raw_url.is_error is True
     assert "Podcast episode not found" in _error_text(not_member)
     assert not any(
         request.method == "DELETE" for request in backend.requests
@@ -2081,7 +2083,7 @@ async def test_delete_podcast_episodes_uses_internal_state_fence(
             {"podcast_id": "pod1", "episode_ids": ["ep1"]},
         )
 
-    assert result.isError is True
+    assert result.is_error is True
     assert "Podcast changed" in _error_text(result)
     assert "fingerprint" not in _error_text(result)
     assert not any(
@@ -2103,7 +2105,7 @@ async def test_chronological_update_tool_routes_with_internal_fence(
         result = await session.call_tool(
             "update_podcast_chronologically", {"podcast_id": "pod1"}
         )
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["deleted_episode_ids"] == ["ep1"]
     assert payload["queued_count"] == 3
@@ -2134,7 +2136,7 @@ async def test_delete_finished_podcast_episodes_deletes_account_finished(
             "delete_finished_podcast_episodes", {"podcast_id": "pod1"}
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["podcast_id"] == "pod1"
     assert payload["status"] == "completed"
@@ -2197,7 +2199,7 @@ async def test_delete_finished_podcast_episodes_projects_skip_reasons(
             {"podcast_id": "pod1", "limit": 2},
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["status"] == "completed"
     assert payload["requested_count"] == 2
@@ -2229,7 +2231,7 @@ async def test_delete_finished_podcast_episodes_uses_internal_state_fence(
             "delete_finished_podcast_episodes", {"podcast_id": "pod1"}
         )
 
-    assert result.isError is True
+    assert result.is_error is True
     assert "Podcast changed" in _error_text(result)
     assert "fingerprint" not in _error_text(result)
     assert not any(
@@ -2259,7 +2261,7 @@ async def test_delete_finished_podcast_episodes_recheck_identity_mismatch_saniti
             "delete_finished_podcast_episodes", {"podcast_id": "pod1"}
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["status"] == "partial"
     assert payload["deleted_count"] == 0
@@ -2304,7 +2306,7 @@ async def test_delete_finished_podcast_episodes_malformed_progress_tool_error_sa
             "delete_finished_podcast_episodes", {"podcast_id": "pod1"}
         )
 
-    assert result.isError is True
+    assert result.is_error is True
     text = _error_text(result)
     assert "unexpected response" in text
     for forbidden in (
@@ -2407,7 +2409,7 @@ async def test_new_tools_reject_foreign_and_nonpodcast_items_before_mutation(
     ) as session:
         for name, arguments in cases:
             result = await session.call_tool(name, arguments)
-            assert result.isError is True, (name, arguments)
+            assert result.is_error is True, (name, arguments)
             text = _error_text(result)
             assert "not found or not permitted" in text
             assert "Secret Book Title" not in text
@@ -2444,7 +2446,7 @@ async def test_new_read_and_download_backend_errors_are_redacted(
         )
 
     for result in (read_result, download_result):
-        assert result.isError is True
+        assert result.is_error is True
         text = _error_text(result)
         assert "unavailable" in text
         for secret in (
@@ -2469,7 +2471,7 @@ async def test_add_podcast_creates_and_reports_existing(
             "add_podcast", {"library_id": "lib1", "feed_url": FEED_URL}
         )
 
-    assert created.isError is not True
+    assert created.is_error is not True
     assert _tool_payload(created) == {
         "podcast_id": "pod9",
         "library_id": "lib1",
@@ -2499,7 +2501,7 @@ async def test_add_podcast_creates_and_reports_existing(
             "add_podcast", {"library_id": "lib1", "feed_url": FEED_URL}
         )
 
-    assert existing.isError is not True
+    assert existing.is_error is not True
     assert _tool_payload(existing)["status"] == "already_exists"
     assert _tool_payload(existing)["podcast_id"] == "pod4"
     assert duplicate_backend.created_podcast is None
@@ -2521,9 +2523,9 @@ async def test_add_podcast_enforces_library_and_url_guards_before_http(
             {"library_id": "lib1", "feed_url": "http://127.0.0.1/feed.xml"},
         )
 
-    assert foreign.isError is True
+    assert foreign.is_error is True
     assert "not permitted" in _error_text(foreign)
-    assert internal.isError is True
+    assert internal.is_error is True
     assert "not publicly routable" in _error_text(internal)
     assert backend.requests == []
 
@@ -2540,7 +2542,7 @@ async def test_download_latest_episodes_returns_queued_not_completed(
             "download_latest_episodes", {"podcast_id": "pod1", "count": 2}
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["status"] == "queued"
     assert payload["queued_count"] == 2
@@ -2581,7 +2583,7 @@ async def test_set_podcast_schedule_defaults_and_preserves_on_disable(
             "set_podcast_schedule", {"podcast_id": "pod1", "enabled": False}
         )
 
-    assert enabled.isError is not True
+    assert enabled.is_error is not True
     enabled_payload = _tool_payload(enabled)
     assert enabled_payload["auto_download"] is True
     assert enabled_payload["schedule"] == "0 * * * *"
@@ -2589,7 +2591,7 @@ async def test_set_podcast_schedule_defaults_and_preserves_on_disable(
     assert enabled_payload["keep_episodes"] == 5
     assert "fingerprint" not in json.dumps(enabled_payload)
 
-    assert disabled.isError is not True
+    assert disabled.is_error is not True
     disabled_payload = _tool_payload(disabled)
     assert disabled_payload["auto_download"] is False
     assert disabled_payload["schedule"] == "0 * * * *"
@@ -2641,7 +2643,7 @@ async def test_set_podcast_schedule_explicit_values_and_disable_guard(
             },
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     patch = next(
         json.loads(request.content)
         for request in backend.requests
@@ -2653,7 +2655,7 @@ async def test_set_podcast_schedule_explicit_values_and_disable_guard(
         "maxNewEpisodesToDownload": 5,
     }
 
-    assert contradictory.isError is True
+    assert contradictory.is_error is True
     assert "require enabled=true" in _error_text(contradictory)
     assert len(backend.requests) == request_count
 
@@ -2673,7 +2675,7 @@ async def test_set_podcast_retention_updates_without_trimming(
             "set_podcast_retention", {"podcast_id": "pod1", "keep": 0}
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["keep_episodes"] == 1
     assert payload["trim_existing"] is False
@@ -2683,7 +2685,7 @@ async def test_set_podcast_retention_updates_without_trimming(
     assert payload["state"]["downloaded_count"] == 3
     assert "fingerprint" not in json.dumps(payload)
 
-    assert unlimited.isError is not True
+    assert unlimited.is_error is not True
     assert _tool_payload(unlimited)["keep_episodes"] == 0
 
     patches = [
@@ -2715,7 +2717,7 @@ async def test_set_podcast_retention_trim_deletes_oldest_surplus(
             {"podcast_id": "pod1", "keep": 1, "trim_existing": True},
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["keep_episodes"] == 1
     assert payload["trim_existing"] is True
@@ -2762,7 +2764,7 @@ async def test_set_podcast_retention_reports_partial_trim_failure(
             {"podcast_id": "pod1", "keep": 1, "trim_existing": True},
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["status"] == "partial"
     assert payload["deleted_count"] == 1
@@ -2784,7 +2786,7 @@ async def test_set_podcast_retention_rejects_trim_unlimited_before_http(
             {"podcast_id": "pod1", "keep": 0, "trim_existing": True},
         )
 
-    assert result.isError is True
+    assert result.is_error is True
     assert "unlimited" in _error_text(result)
     assert backend.requests == []
 
@@ -2812,7 +2814,7 @@ async def test_set_podcast_retention_bounds_trim_to_100_before_mutation(
             {"podcast_id": "pod1", "keep": 1, "trim_existing": True},
         )
 
-    assert result.isError is True
+    assert result.is_error is True
     assert "more than 100" in _error_text(result)
     assert not any(
         request.method in {"PATCH", "DELETE"} for request in backend.requests
@@ -2831,7 +2833,7 @@ async def test_delete_podcast_executes_directly(
             "delete_podcast", {"podcast_id": "pod1"}
         )
 
-    assert result.isError is not True
+    assert result.is_error is not True
     payload = _tool_payload(result)
     assert payload["podcast_id"] == "pod1"
     assert payload["library_id"] == "lib1"
@@ -2857,7 +2859,7 @@ async def test_stale_state_blocks_destructive_mutation(
             "delete_podcast", {"podcast_id": "pod1"}
         )
 
-    assert result.isError is True
+    assert result.is_error is True
     assert "Podcast changed" in _error_text(result)
     assert backend.deleted is False
     assert not any(
@@ -2877,14 +2879,14 @@ async def test_non_podcast_and_foreign_library_items_never_mutate(
             result = await session.call_tool(
                 "delete_podcast", {"podcast_id": podcast_id}
             )
-            assert result.isError is True
+            assert result.is_error is True
             assert "not found or not permitted" in _error_text(result)
             assert "Secret Book Title" not in _error_text(result)
 
         foreign_settings = await session.call_tool(
             "get_podcast_settings", {"podcast_id": "pod2"}
         )
-        assert foreign_settings.isError is True
+        assert foreign_settings.is_error is True
         assert "not found or not permitted" in _error_text(foreign_settings)
         assert "Test Podcast" not in _error_text(foreign_settings)
 
@@ -2892,7 +2894,7 @@ async def test_non_podcast_and_foreign_library_items_never_mutate(
             "set_podcast_retention", {"podcast_id": "book1", "keep": 5}
         )
 
-    assert retention.isError is True
+    assert retention.is_error is True
     assert not any(
         request.method in {"PATCH", "DELETE"} for request in backend.requests
     )
@@ -2915,9 +2917,9 @@ async def test_invalid_episode_ids_never_mutate(
             {"podcast_id": "pod1", "episode_id": "ep9"},
         )
 
-    assert malformed.isError is True
+    assert malformed.is_error is True
     assert "episode_id" in _error_text(malformed)
-    assert not_member.isError is True
+    assert not_member.is_error is True
     assert "Podcast episode not found" in _error_text(not_member)
     assert not any(
         request.method == "DELETE" for request in backend.requests
@@ -2937,7 +2939,7 @@ async def test_write_backend_error_is_redacted(
             "delete_podcast", {"podcast_id": "pod1"}
         )
 
-    assert result.isError is True
+    assert result.is_error is True
     text = _error_text(result)
     assert "unavailable" in text
     for secret in (BACKEND_LEAK, BACKEND_API_KEY, "abs.test", "private"):
@@ -3126,7 +3128,7 @@ async def test_write_tool_argument_bounds_are_strict_and_never_reach_backend(
     ) as session:
         for tool_name, arguments in invalid_calls:
             result = await session.call_tool(tool_name, arguments)
-            assert result.isError is True, (tool_name, arguments)
+            assert result.is_error is True, (tool_name, arguments)
 
     assert backend.requests == []
 
@@ -3177,7 +3179,7 @@ async def test_list_podcasts_lists_subscriptions_with_native_paging(
             "list_podcasts", {"library_id": "lib1", "limit": 2, "page": 1}
         )
 
-    assert first.isError is not True
+    assert first.is_error is not True
     first_payload = _tool_payload(first)
     assert first_payload["library_id"] == "lib1"
     assert first_payload["count"] == 2
@@ -3199,7 +3201,7 @@ async def test_list_podcasts_lists_subscriptions_with_native_paging(
     for podcast in first_payload["podcasts"]:
         assert set(podcast) == {"id", "title", "downloaded_count"}
 
-    assert second.isError is not True
+    assert second.is_error is not True
     second_payload = _tool_payload(second)
     assert second_payload["count"] == 1
     assert second_payload["total"] == 3
@@ -3293,7 +3295,7 @@ async def test_schedule_contract_accepts_weekday_list_and_rejects_range(
         assert "0 is Sunday" in description
         assert "15 minutes" in description
         assert "0 8 * * 1,2,3,4,5" in description
-        schedule_schema = tools["set_podcast_schedule"].inputSchema[
+        schedule_schema = tools["set_podcast_schedule"].input_schema[
             "properties"
         ]["schedule"]["anyOf"][0]
         assert "bare integer values" in schedule_schema["description"]
@@ -3332,7 +3334,7 @@ async def test_schedule_contract_accepts_weekday_list_and_rejects_range(
             },
         )
 
-    assert accepted.isError is not True
+    assert accepted.is_error is not True
     accepted_payload = _tool_payload(accepted)
     assert accepted_payload["schedule"] == "0 8 * * 1,2,3,4,5"
     assert accepted_payload["auto_download"] is True
@@ -3351,7 +3353,7 @@ async def test_schedule_contract_accepts_weekday_list_and_rejects_range(
     ]
 
     for rejected in (extent, names, too_frequent):
-        assert rejected.isError is True
+        assert rejected.is_error is True
         assert "schedule" in _error_text(rejected).lower()
 
 
@@ -3425,11 +3427,11 @@ async def test_unknown_arguments_are_rejected_for_every_registered_tool(
         tools = (await session.list_tools()).tools
         assert len(tools) == 18
         for tool in tools:
-            assert tool.inputSchema["additionalProperties"] is False, tool.name
+            assert tool.input_schema["additionalProperties"] is False, tool.name
             result = await session.call_tool(
                 tool.name, {"unexpected_argument": True}
             )
-            assert result.isError is True, tool.name
+            assert result.is_error is True, tool.name
             text = _error_text(result)
             assert UNKNOWN_ARGUMENT_ERROR in text, tool.name
             assert "unexpected_argument" not in text, tool.name
@@ -3482,7 +3484,7 @@ async def test_unknown_safety_flags_cannot_delete_or_trim_before_backend(
     ) as session:
         for tool_name, arguments in cases:
             result = await session.call_tool(tool_name, arguments)
-            assert result.isError is True, (tool_name, arguments)
+            assert result.is_error is True, (tool_name, arguments)
             text = _error_text(result)
             assert UNKNOWN_ARGUMENT_ERROR in text, (tool_name, arguments)
             for key in arguments:
@@ -3549,9 +3551,9 @@ async def test_default_mode_also_closes_schemas_and_rejects_unknown_arguments(
         tools = (await session.list_tools()).tools
         assert len(tools) == 3
         for tool in tools:
-            assert tool.inputSchema["additionalProperties"] is False, tool.name
+            assert tool.input_schema["additionalProperties"] is False, tool.name
             result = await session.call_tool(tool.name, {"dry_run": True})
-            assert result.isError is True, tool.name
+            assert result.is_error is True, tool.name
             assert UNKNOWN_ARGUMENT_ERROR in _error_text(result), tool.name
             assert "dry_run" not in _error_text(result), tool.name
 
@@ -3643,3 +3645,49 @@ async def test_synthetic_full_podcast_workflow(
     assert deletes == [
         (f"/api/podcasts/pod1/episode/{native_ids[0]}", "1")
     ]
+
+
+async def test_http_limits_cannot_be_overridden_by_the_caller(
+    config_factory: Callable[..., Config],
+) -> None:
+    server = create_server(config_factory(), transport=_backend_transport())
+    app = server.streamable_http_app(transport_security=None, stateless_http=False)
+    async with app.router.lifespan_context(app):
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), base_url=BASE_URL
+        ) as http:
+            foreign = await http.post(
+                "/mcp",
+                json=INITIALIZE_REQUEST,
+                headers={**_headers(), "Host": "attacker.example"},
+            )
+            allowed = await http.post(
+                "/mcp", json=INITIALIZE_REQUEST, headers=_headers()
+            )
+    assert foreign.status_code == 421
+    assert allowed.status_code == 200
+    assert "mcp-session-id" not in allowed.headers
+
+
+async def test_newest_protocol_takes_the_guarded_path(
+    config_factory: Callable[..., Config],
+) -> None:
+    requests: list[httpx.Request] = []
+    async with _serve(config_factory(), _backend_transport(requests)) as http:
+        http.headers["Authorization"] = f"Bearer {TEST_MCP_TOKEN}"
+        async with Client(
+            streamable_http_client(f"{BASE_URL}/mcp", http_client=http)
+        ) as client:
+            assert client.protocol_version == LATEST_PROTOCOL_VERSION
+            result = await client.call_tool("list_libraries", {"extra": 1})
+            assert result.is_error is True
+            assert UNKNOWN_ARGUMENT_ERROR in result.content[0].text
+            assert requests == []
+            assert (await client.call_tool("list_libraries", {})).is_error is not True
+        http.headers["Authorization"] = "Bearer wrong"
+        with pytest.raises(Exception):
+            async with Client(
+                streamable_http_client(f"{BASE_URL}/mcp", http_client=http)
+            ) as client:
+                await client.list_tools()
+    assert len(requests) == 1
