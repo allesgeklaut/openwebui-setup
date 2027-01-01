@@ -4,7 +4,7 @@ import asyncio
 import json
 from pathlib import PurePosixPath
 
-import httpx
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -21,18 +21,18 @@ async def check(name, key, nextcloud_path):
         "immich": [("immich_photos", {"limit": 1})],
     }
     url = f"http://127.0.0.1:8000/{name}/mcp"
-    async with httpx.AsyncClient(headers={"Authorization": "Bearer " + key}, trust_env=False,
-                                 timeout=httpx.Timeout(190, connect=5)) as http:
-        async with streamable_http_client(url, http_client=http) as (read, write, _):
+    async with httpx2.AsyncClient(headers={"Authorization": "Bearer " + key}, trust_env=False,
+                                 timeout=httpx2.Timeout(190, connect=5)) as http:
+        async with streamable_http_client(url, http_client=http) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                if not tools or not all(t.annotations and t.annotations.readOnlyHint for t in tools):
+                if not tools or not all(t.annotations and t.annotations.read_only_hint for t in tools):
                     return "unexpected tools"
                 payload = {}
                 for tool, args in probes[name]:
                     result = await session.call_tool(tool, args)
-                    if result.isError:
+                    if result.is_error:
                         return "tool failed"
                     payload = json.loads(result.content[0].text)
                     if "error" in payload:
@@ -62,7 +62,7 @@ async def check(name, key, nextcloud_path):
 
 async def check_view(session, tool, args):
     result = await session.call_tool(tool, args)
-    if result.isError or result.structuredContent is not None or not result.content:
+    if result.is_error or result.structured_content is not None or not result.content:
         return "unexpected view result"
     metadata, *images = result.content
     if metadata.type != "text":
@@ -72,7 +72,7 @@ async def check_view(session, tool, args):
         return IMMICH_VIEW_DENIED
     if "error" in payload:
         return "view failed"
-    if len(images) != 1 or images[0].type != "image" or images[0].mimeType != "image/jpeg":
+    if len(images) != 1 or images[0].type != "image" or images[0].mime_type != "image/jpeg":
         return "missing JPEG preview"
     return "OK"
 

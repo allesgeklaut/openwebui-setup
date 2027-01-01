@@ -5,9 +5,9 @@ description = "Minimal read-only Audiobookshelf MCP server over authenticated St
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "httpx==0.28.1",
-    "mcp==1.30.0",
-    "pydantic==2.14.2",
+    "httpx==0.29.0",
+    "mcp==2.4.1",
+    "pydantic==2.14.4",
 ]
 
 [project.scripts]
@@ -16,7 +16,7 @@ audiobookshelf-mcp = "audiobookshelf_mcp.server:main"
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
-    "pytest-asyncio==1.4.1.post1",
+    "pytest-asyncio==1.5.0",
 ]
 
 [build-system]
