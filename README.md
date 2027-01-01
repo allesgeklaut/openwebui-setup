@@ -157,7 +157,9 @@ short queries that match an article title; it needs `SEARXNG_CONTACT_URL` in
 `.env`, a public contact URL that is sent to Wikimedia. CAPTCHA/access-denied suspension is one day
 (DuckDuckGo's CAPTCHA is the exception: the engine is retried on the next search); 429
 suspension is one minute (in memory, reset on restart). General Bing/Google
-engines are off; other categories have their own defaults. News defaults are
+engines are off; other categories have their own defaults. TinEye and
+DuckDuckGo autocomplete are on for the MCP server's reverse image search and
+suggestions. News defaults are
 `exaapi` and `tinyfish news`.
 
 Open WebUI uses `http://searxng:8080/search?q=<query>`, JSON format and a result
@@ -228,6 +230,11 @@ Its bearer token lives in `/opt/secrets/research-search.token`.
 
 Test it with the command at the top of `opencode/smoke_test.py`. After a config
 change, `docker restart open-terminal`.
+
+The terminal has its own network, shared only with Open WebUI, and gets one
+variable from `/opt/secrets/open-terminal.env`: `OPEN_TERMINAL_API_KEY`, the
+same value as in the terminal's connection in the Open WebUI admin settings.
+Keep the two in step.
 
 ## Second terminal
 

@@ -90,6 +90,7 @@ services:
     networks:
       - default
       - scout-net
+      - terminal
       - terminal-wife
 
   # Local text-to-speech on the CPU: Gradium Phonon 31M (Apache-2.0, English
@@ -293,7 +294,9 @@ services:
     container_name: open-terminal
     restart: unless-stopped
     env_file:
-      - /opt/secrets/webui.env
+      # Holds only OPEN_TERMINAL_API_KEY. Never webui.env: models run commands
+      # here, and that file has Open WebUI's signing and OAuth secrets.
+      - /opt/secrets/open-terminal.env
     environment:
       - OPEN_TERMINAL_OPENCODE_COMMAND=/home/user/.local/bin/opencode
     # Lets OpenCode's config reach the gateway without a hard-coded LAN IP.
@@ -312,6 +315,10 @@ services:
       # service does not pass environment variables on. Anything running in the
       # terminal can read it.
       - /opt/secrets/litellm.key:/run/secrets/litellm.key:ro
+    # Open WebUI only: commands here have no need for mcpo or the other
+    # services.
+    networks:
+      - terminal
 
   # Second terminal for another household account. Its own home and API key, no
   # LiteLLM key, OpenCode config or shared env file, and a network that only
@@ -565,6 +572,8 @@ networks:
     internal: true
   scout-net:
     internal: true
+  # Open WebUI and open-terminal only.
+  terminal:
   # Open WebUI and open-terminal-wife only.
   terminal-wife:
 
