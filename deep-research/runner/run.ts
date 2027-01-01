@@ -217,6 +217,7 @@ async function run(cli: Cli, startedAt: number): Promise<number> {
         ? {
             types: [
               "session.tool.input.started",
+              "session.tool.success",
               "session.execution.succeeded",
               "session.execution.failed",
               "session.execution.interrupted",
@@ -241,8 +242,12 @@ async function run(cli: Cli, startedAt: number): Promise<number> {
             case "session.tool.input.started":
               if (event.data.sessionID !== sessionID) break;
               if (event.data.name === "websearch") searches += 1;
-              else if (event.data.name === "webfetch") pages += 1;
               else if (event.data.name === "shell") shellCalls += 1;
+              break;
+            // Pages are fetched inside `execute` scripts, which list their calls.
+            case "session.tool.success":
+              if (event.data.sessionID !== sessionID) break;
+              pages += ((event.data.metadata?.toolCalls ?? []) as { tool?: string }[]).filter((call) => call.tool === "fetch").length;
               break;
             case "session.execution.succeeded":
               if (event.data.sessionID === sessionID) resolveFinished?.({ status: "succeeded" });
@@ -279,7 +284,12 @@ async function run(cli: Cli, startedAt: number): Promise<number> {
     }
 
     const session = await Promise.race([
-      opencode.sessions.create({ agent: AGENT_ID, location: { directory: RUNNER_DIR } }),
+      opencode.sessions.create({
+        agent: AGENT_ID,
+        location: { directory: RUNNER_DIR },
+        // The run directory lies outside the runner's own directory.
+        permissions: [{ action: "external_directory", resource: `${runDir}/*`, effect: "allow" }],
+      }),
       deadline,
     ]);
     sessionID = session.id;

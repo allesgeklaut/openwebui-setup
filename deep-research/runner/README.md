@@ -2,7 +2,7 @@
 
 Bun + TypeScript [OpenCode SDK](https://opencode.ai) runner that performs ONE
 full multi-step web research turn per invocation: keyless websearches, page
-opens (webfetch), python verification via the shell tool, then `report.json`
+opens (`fetch` in Code Mode `execute`), python verification via the shell tool, then `report.json`
 (including a `charts` array) written into the run directory. A later service
 renders HTML from a hand-designed template — the agent emits report.json ONLY.
 This replaces the billed "Deep Researcher" Mistral Studio agent.
@@ -42,7 +42,8 @@ full turn. After each agent turn it prints ONE JSON summary line on stdout:
 ```
 
 `searches` / `pages` / `shell_calls` are derived from the events stream
-(`session.tool.input.started` names `websearch` / `webfetch` / `shell`),
+(`session.tool.input.started` names `websearch` / `shell`; pages are the
+`fetch` calls listed by `execute` in `session.tool.success`),
 NOT from the agent's self-reported `stats` in report.json (those undercount).
 
 After the summary line the runner reads stdin: each line
@@ -72,7 +73,7 @@ error and exits 3. The orchestrator owns the full report contract.
 - `websearch.provider: "random"` (keyless rotating search backends).
 - Agent `deep-researcher` (mode `primary`, `steps: 40`) with the proven P0
   research-methodology system prompt: decompose into angles, one websearch
-  per angle, webfetch top pages, verify every number with python3 stdlib via
+  per angle, open top pages with `fetch` in `execute`, verify every number with python3 stdlib via
   the shell tool, numbered citations, then the `report.json` schema —
   including a `charts` array (one chart per meaningful quantitative series,
   real extracted numbers only, labels/series aligned; may be empty). HTML
@@ -81,16 +82,18 @@ error and exits 3. The orchestrator owns the full report contract.
 ## Permissions (defense-in-depth, not a security boundary)
 
 The agent config is deny-all plus explicit allows. Order matters: every deny
-rule is listed BEFORE the corresponding allow.
+rule comes AFTER the corresponding allow, because the last matching rule wins.
 
 - `websearch *` allowed.
-- `webfetch *` allowed, but deny rules first for internal targets: localhost,
+- `execute *` allowed (Code Mode, the only way to fetch pages).
+- `webfetch *` allowed, then deny rules for internal targets: localhost,
   127.0.0.1, 192.168.*, 10.*, 172.16-19.*, 172.2*, 172.30.*, 172.31.*,
   [::1]*, and the compose service names (research-search, searxng,
   open-webui, deep-research, tika, mcpo, litellm — http and https).
-- `read **` and `write **` allowed (the run dir is passed as absolute paths;
-  the P2 validator owns contract enforcement).
-- `shell *` allowed, but deny rules first for `rm`, `rmdir`, `pip`, `pip3`,
+- `read **` and `edit **` allowed (`edit` also covers the write tool; the P2
+  validator owns contract enforcement). `run.ts` adds `external_directory` for
+  the run dir only, since it lies outside the runner's directory.
+- `shell *` allowed, then deny rules for `rm`, `rmdir`, `pip`, `pip3`,
   `apt`, `apt-get`, `npm`, `npx`, `bun`, `bunx`, `uv`, `curl`, `wget`, `dd`,
   `mkfs*`, `chmod`, `chown`, `shutdown*`, `reboot*`, `kill`, `pkill`, `ssh`,
   `scp`, `nc`, `nmap*`, `sudo*`.
@@ -104,6 +107,6 @@ is the boundary added in P3.
 - `run.ts` — the runner (CLI, turn protocol, event-derived counts).
 - `opencode.json` — isolated agent/provider/permission config (loaded
   explicitly with `project: false`; no project-config discovery).
-- `package.json` / `tsconfig.json` — `@opencode/sdk ^2.4.3`, `typescript ^5`,
+- `package.json` / `tsconfig.json` — `@opencode/sdk ^2.7.0`, `typescript ^5`,
   `bun run check` = `tsc --noEmit`.
 - `.gitignore` — `.state/`, `node_modules/`.

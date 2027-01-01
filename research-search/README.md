@@ -7,7 +7,7 @@ HTTP page loading**, not this service.
 
 All web access — searching AND page fetching — goes through the local
 web-scout runner (`runner/`: a bun + OpenCode SDK agent that performs
-exactly one keyless websearch or one webfetch per request, through the
+exactly one keyless websearch or one page fetch per request, through the
 local `bolt` slot — Nemotron 3.5 Bolt — via litellm). No billed
 third-party agent conversations; nothing here talks to Mistral.
 
@@ -31,19 +31,19 @@ loader whenever a specific result matters.
 - sends `Authorization: Bearer <web.loader.external_web_loader_api_key>`
 - expects back a JSON **list** of `{"page_content", "metadata"}`
 
-Per URL: the runner webfetches the page (markdown-converted, `data:` image
-URIs stripped; `metadata.truncated` reflects the runner's 5 MiB content
-cap). URLs pointing at private/reserved address ranges or compose service
-names are rejected before any fetch (SSRF guard; validate-then-fetch, so
+Per URL: the runner fetches the page (`fetch` in OpenCode's Code Mode, normally
+the raw HTML; `data:` image URIs stripped; `metadata.truncated` is true when
+OpenCode cut the middle out of a page over its tool output limit, 50 KB or
+2,000 lines). URLs pointing at private/reserved address ranges or compose
+service names are rejected before any fetch (SSRF guard; validate-then-fetch, so
 DNS rebinding remains a documented residual risk). A failed or refused
 fetch drops that URL; if every requested URL fails, the request 502s.
 
 **Deployment note:** in the sandboxed compose stack, `scout-net` is an
-internal-only network with no external DNS, and the fetch guard resolves
-hostnames fail-closed (`dns.lookup`), so `/fetch` rejects every URL there.
-`/fetch` only works when the service runs with external DNS (host-side);
-inside the sandbox, web access happens through the runner's own tools and
-the egress proxy instead.
+internal-only network with no external DNS. A hostname the fetch guard cannot
+resolve is therefore passed to the egress proxy (`HTTPS_PROXY` set), which
+resolves it and refuses non-public addresses. Without a proxy the guard
+rejects it (fail closed).
 
 ## Limits
 

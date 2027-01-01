@@ -1,7 +1,7 @@
 # web-scout runner
 
 A bun + TypeScript [OpenCode SDK](https://opencode.ai) runner that performs
-exactly **one** `websearch` or **one** `webfetch` per invocation, harvests the
+exactly **one** `websearch` or **one** page fetch per invocation, harvests the
 tool result from the SDK event stream, and prints a single JSON line on
 stdout. It replaces the billed "Web Scout" Mistral Studio agent as the
 upstream for the research-search HTTP service (`app.py`, out of scope here).
@@ -50,9 +50,11 @@ Errors: `{"ok":false,"mode":...,"error":"url_forbidden"|"no_results"|"tool_faile
   false, file: <runner>/opencode.json}})` — project-config discovery is off,
   so no host/repo config (MCP servers, plugins) leaks in.
 - Creates one session with agent `web-scout` (deny-all permissions, only
-  `websearch` + `webfetch` allowed, model `llama-cpp/bolt#none` — the small
+  `websearch`, `execute` and the `webfetch` permission allowed, model `llama-cpp/bolt#none` — the small
   Nemotron 3.5 Bolt slot via litellm, thinking off, cold boot ~4-6 s fits the 20 s
-  deadline, steps 6) and sends `SEARCH: <query>` / `FETCH: <url>`. The
+  deadline, steps 6) and sends `SEARCH: <query>` / `FETCH: <url>`. OpenCode
+  2.7.0 has no `webfetch` tool: the agent uses `fetch` inside `execute`
+  (Code Mode), gated by the `webfetch` permission. The
   provider `baseURL` is `{env:SCOUT_LITELLM_BASE_URL}` — set it to the
   litellm gateway (compose passes `http://${LAN_IP}:4000/v1`).
 - **Early exit:** the run resolves the moment the target tool's
@@ -94,7 +96,7 @@ export XDG_CONFIG_HOME=$PWD/.state/xdg/config XDG_DATA_HOME=$PWD/.state/xdg/data
 
 The runner deliberately does **not** scrub `SCOUT_PROXY` / `HTTPS_PROXY` /
 `NO_PROXY` from its environment: bun's fetch honors them for
-websearch/webfetch egress. Set `SCOUT_PROXY` (e.g. a SOCKS/HTTP proxy URL)
+websearch and fetch egress. Set `SCOUT_PROXY` (e.g. a SOCKS/HTTP proxy URL)
 to route web egress through a proxy; leave it unset for direct egress.
 litellm stays direct via `NO_PROXY` at the service level.
 

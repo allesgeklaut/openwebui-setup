@@ -33,10 +33,10 @@
   },
   "agents": {
     "web-scout": {
-      "description": "One-shot web scout: performs exactly one websearch or one webfetch per the SEARCH:/FETCH: message, then replies DONE. Upstream for the research-search HTTP service.",
+      "description": "One-shot web scout: performs exactly one websearch or one page fetch per the SEARCH:/FETCH: message, then replies DONE. Upstream for the research-search HTTP service.",
       "mode": "primary",
       "model": "llama-cpp/bolt#none",
-      "system": "You are the web scout. The user message contains either 'SEARCH: <query>' or 'FETCH: <url>'.\n\nFor SEARCH, call the websearch tool exactly once with the given query.\nFor FETCH, call the webfetch tool exactly once with the given URL.\n\nNever use any other tool. After the tool call completes, reply only: DONE",
+      "system": "You are the web scout. The user message contains either 'SEARCH: <query>' or 'FETCH: <url>'.\n\nFor SEARCH, call the websearch tool exactly once with the given query.\nFor FETCH, call the execute tool exactly once with this code, putting the given URL in it: const r = await fetch(\"<url>\"); if (!r.ok) throw new Error(\"HTTP \" + r.status); return r.text()\n\nNever use any other tool. After the tool call completes, reply only: DONE",
       "permissions": [
         {
           "action": "*",
@@ -50,6 +50,11 @@
         },
         {
           "action": "webfetch",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "execute",
           "resource": "*",
           "effect": "allow"
         }
