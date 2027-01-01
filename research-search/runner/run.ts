@@ -1,4 +1,4 @@
-// web-scout runner: performs exactly ONE websearch or ONE webfetch per
+// web-scout runner: performs exactly ONE websearch or ONE page fetch per
 // invocation through the OpenCode SDK embedded host, harvests the tool
 // result from the SDK event stream, and prints a single JSON line on stdout.
 // Replaces the billed "Web Scout" Mistral Studio agent as the upstream for

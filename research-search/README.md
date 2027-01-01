@@ -32,10 +32,10 @@ loader whenever a specific result matters.
 - expects back a JSON **list** of `{"page_content", "metadata"}`
 
 Per URL: the runner fetches the page (`fetch` in OpenCode's Code Mode, normally
-the raw HTML; `data:` image
-URIs stripped; `metadata.truncated` reflects the runner's 5 MiB content
-cap). URLs pointing at private/reserved address ranges or compose service
-names are rejected before any fetch (SSRF guard; validate-then-fetch, so
+the raw HTML; `data:` image URIs stripped; `metadata.truncated` is true when
+OpenCode cut the middle out of a page over its tool output limit, 50 KB or
+2,000 lines). URLs pointing at private/reserved address ranges or compose
+service names are rejected before any fetch (SSRF guard; validate-then-fetch, so
 DNS rebinding remains a documented residual risk). A failed or refused
 fetch drops that URL; if every requested URL fails, the request 502s.
 

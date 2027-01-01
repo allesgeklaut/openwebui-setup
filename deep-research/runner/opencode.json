@@ -254,7 +254,7 @@
           "effect": "allow"
         },
         {
-          "action": "write",
+          "action": "edit",
           "resource": "**",
           "effect": "allow"
         },

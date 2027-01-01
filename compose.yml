@@ -224,7 +224,7 @@ services:
       - deep-research-net
 
   # Local web-scout agent backend for SearXNG's !scout engine: an OpenCode SDK
-  # runner (bun, in-image) doing keyless websearch/webfetch through the local
+  # runner (bun, in-image) doing keyless websearch and page fetch through the local
   # bolt model via litellm — no billed Mistral agent conversations.
   # Also provides /fetch for Open WebUI's external-loader option.
   # Current defaults are SearXNG search + Open WebUI's direct HTTP loader.
@@ -242,7 +242,7 @@ services:
       # time; must be the litellm gateway listed in EP_ALLOW.
       - SCOUT_LITELLM_BASE_URL=http://${LAN_IP}:4000/v1
       # Network sandbox: internal-only network, all runner egress (websearch,
-      # webfetch, litellm) through the allowlisting egress proxy.
+      # page fetches, litellm) through the allowlisting egress proxy.
       - SCOUT_PROXY=http://egress-proxy:3128
       - SCOUT_PROXY_KEEP_LAN_DIRECT=false
     volumes:

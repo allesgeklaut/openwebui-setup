@@ -284,7 +284,12 @@ async function run(cli: Cli, startedAt: number): Promise<number> {
     }
 
     const session = await Promise.race([
-      opencode.sessions.create({ agent: AGENT_ID, location: { directory: RUNNER_DIR } }),
+      opencode.sessions.create({
+        agent: AGENT_ID,
+        location: { directory: RUNNER_DIR },
+        // The run directory lies outside the runner's own directory.
+        permissions: [{ action: "external_directory", resource: `${runDir}/*`, effect: "allow" }],
+      }),
       deadline,
     ]);
     sessionID = session.id;

@@ -90,8 +90,9 @@ rule comes AFTER the corresponding allow, because the last matching rule wins.
   127.0.0.1, 192.168.*, 10.*, 172.16-19.*, 172.2*, 172.30.*, 172.31.*,
   [::1]*, and the compose service names (research-search, searxng,
   open-webui, deep-research, tika, mcpo, litellm — http and https).
-- `read **` and `write **` allowed (the run dir is passed as absolute paths;
-  the P2 validator owns contract enforcement).
+- `read **` and `edit **` allowed (`edit` also covers the write tool; the P2
+  validator owns contract enforcement). `run.ts` adds `external_directory` for
+  the run dir only, since it lies outside the runner's directory.
 - `shell *` allowed, then deny rules for `rm`, `rmdir`, `pip`, `pip3`,
   `apt`, `apt-get`, `npm`, `npx`, `bun`, `bunx`, `uv`, `curl`, `wget`, `dd`,
   `mkfs*`, `chmod`, `chown`, `shutdown*`, `reboot*`, `kill`, `pkill`, `ssh`,
@@ -106,6 +107,6 @@ is the boundary added in P3.
 - `run.ts` — the runner (CLI, turn protocol, event-derived counts).
 - `opencode.json` — isolated agent/provider/permission config (loaded
   explicitly with `project: false`; no project-config discovery).
-- `package.json` / `tsconfig.json` — `@opencode/sdk ^2.4.3`, `typescript ^5`,
+- `package.json` / `tsconfig.json` — `@opencode/sdk ^2.7.0`, `typescript ^5`,
   `bun run check` = `tsc --noEmit`.
 - `.gitignore` — `.state/`, `node_modules/`.

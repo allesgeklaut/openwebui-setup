@@ -208,7 +208,7 @@ Open WebUI, restricted to the intended account.
 The [research-search service](research-search/README.md) provides local-agent
 search for SearXNG's opt-in `!scout` engine and an optional external page
 loader. It is not Open WebUI's default search or loader. Each call runs the
-web-scout runner (keyless websearch/webfetch through the local bolt slot —
+web-scout runner (keyless websearch and page fetch through the local bolt slot —
 Nemotron 3.5 Bolt via litellm) — unbilled, no third-party agent conversations.
 Its bearer token lives in `/opt/secrets/research-search.token`.
 
