@@ -353,7 +353,7 @@ services:
     # internal only, no port exposed
 
   mcpo:
-    image: ghcr.io/open-webui/mcpo:git-788ff92
+    image: ghcr.io/open-webui/mcpo:v0.1.1
     container_name: mcpo
     restart: unless-stopped
     user: "1000:1000"
